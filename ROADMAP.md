@@ -40,15 +40,17 @@ This roadmap tracks verified completed milestones and planned phases. Planned it
 
 ---
 
-## Phase 4 — Advanced Traffic Security & Redis Rate Limiting (Next)
-- Per-API and per-key atomic Redis rate limiting (fixed or sliding window via Lua/pipeline)
-- Explicit documented fallback policy when Redis is unavailable (no silent accidental fail-open)
-- Standard rate-limit response headers (`X-RateLimit-Limit`, `X-RateLimit-Remaining`, `Retry-After`)
-- Login brute-force rate limiting
+## Phase 4 — Advanced Traffic Security & Redis Rate Limiting ✅ (Completed)
+- [x] Per-API (`apis.rate_limit_rpm`, Alembic `0004`) and per-key rate limits
+- [x] Atomic Redis Lua fixed-window rate limiter (`INCR` + `PEXPIRE` + `PTTL`)
+- [x] Explicit configurable outage policy (`db_fallback` | `fail_closed` | `fail_open`) — never silent accidental fail-open
+- [x] Standard rate-limit response headers (`X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Backend`, `Retry-After`)
+- [x] Brute-force rate limiting on `POST /auth/login`
+- [x] Honest `/health` status reporting real PostgreSQL & Redis states
 
 ---
 
-## Phase 5 — Observability & Analytics
+## Phase 5 — Observability & Analytics (Next)
 - Percentile latency analytics (`p50`, `p95`, `p99`)
 - Per-API availability & uptime metrics (from independent health checks)
 - Time-range selector (`1h`, `24h`, `7d`, `30d`) and live-only vs demo-data toggle

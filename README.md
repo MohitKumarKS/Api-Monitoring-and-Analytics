@@ -2,11 +2,11 @@
 
 A full-stack **API Gateway, Observability, and Traffic Security** platform built with **React + TypeScript**, **FastAPI**, **SQLAlchemy 2**, and **PostgreSQL**.
 
-> **Current Status:** Phases 1, 2, and **3 (Per-API Key Lifecycle Management & `X-API-Key` Gateway Auth)** are complete. Atomic Redis rate limiting (Phase 4), percentile latency analytics (Phase 5), and Docker/CI (Phase 6) are **planned** and tracked in [ROADMAP.md](ROADMAP.md).
+> **Current Status:** Phases 1–4 are complete (Stabilization, Real API Gateway, Per-API Key Management, and Atomic Redis Rate Limiting). Percentile latency analytics / UI hygiene (Phase 5) and Docker/CI (Phase 6) are **planned** and tracked in [ROADMAP.md](ROADMAP.md).
 
 ---
 
-## Currently Implemented Features (Phases 1–3)
+## Currently Implemented Features (Phases 1–4)
 
 - **Authentication & Account Security**
   - User registration and login (`POST /auth/register`, `POST /auth/login`) with **bcrypt** password hashing and **HS256 JWT** access tokens.
@@ -38,6 +38,15 @@ A full-stack **API Gateway, Observability, and Traffic Security** platform built
   - Server-side search (endpoint/IP), HTTP method filter, status group filter (`2xx`/`3xx`/`4xx`/`5xx`), API filter, and pagination (`GET /logs`).
   - Authenticated streaming CSV export (`GET /logs/export`).
   - Explicit `is_simulated` flag distinguishing synthetic demo logs (`POST /logs/simulate-traffic`, `seed.py`) from real requests hitting `/logs/protected-api`.
+- **Atomic Redis Rate Limiting & Traffic Protection (Phase 4)**
+  - Fixed-window atomic Redis **Lua script** (`INCR` + `PEXPIRE` on first hit + `PTTL`) eliminating race conditions.
+  - Explicit configurable outage policy via `REDIS_FAILURE_POLICY`:
+    - `db_fallback` (default): enforces limits via PostgreSQL count window (or thread-safe memory window for login).
+    - `fail_closed`: returns HTTP `503` when Redis is unreachable.
+    - `fail_open`: explicitly opts into allowing requests with warning logs.
+  - Layered gateway protection: **per-key RPM** → **per-API RPM** (`apis.rate_limit_rpm`) → **IP risk engine** (`429` before forwarding upstream) with `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Backend`, and `Retry-After` headers.
+  - Brute-force protection on `POST /auth/login` (`LOGIN_RATE_LIMIT_PER_MINUTE`).
+  - Honest `/health` endpoint reporting real PostgreSQL connectivity and Redis status (`disabled` / `ok` / `unavailable`).
 - **Rule-Based IP Risk Scoring & Deduplicated Alerts**
   - Route-level demo protection (`GET /logs/protected-api`) using `compute_risk()` across frequency (60s), API-scoped non-429 error count (5m), and burst ratio (10s vs 60s baseline).
   - Measures genuine handler duration with `time.perf_counter()`.
@@ -150,7 +159,7 @@ alembic revision -m "message"   # Create a new migration
 ## Current Limitations (Honest Status)
 
 - External email/Slack notifications and TOTP 2FA toggles persist user preferences only (no external delivery wired yet).
-- Per-key and IP-based rate limiting currently query PostgreSQL directly; atomic Redis rate limiting is scheduled for **Phase 4**.
+- Fixed-window rate limiting allows up to ~2× burst across window boundaries; paired with the IP risk engine to mitigate bursts.
 - Frontend has 43 unused UI packages inherited from an earlier template; cleanup and `tsc` dev dependency are tracked for **Phase 5**.
 
 ---

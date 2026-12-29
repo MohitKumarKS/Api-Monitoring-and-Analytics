@@ -4,7 +4,7 @@ API Sentinel follows a **modular monolith** architecture so backend concerns sta
 
 ---
 
-## Current Implemented Architecture (Phases 1–3)
+## Current Implemented Architecture (Phases 1–4)
 
 ```text
 React + TypeScript SPA (Vite + Tailwind v4 + Recharts)
@@ -13,16 +13,29 @@ React + TypeScript SPA (Vite + Tailwind v4 + Recharts)
 FastAPI Modular Monolith (backend/app/main.py)
   ├── core/       config validation, bcrypt/JWT/API-key hashing, HTTPBearer dep,
   │               dual gateway_auth (X-API-Key OR owner Bearer JWT)
-  ├── routes/     auth, apis (+ health checks), api_keys, gateway, logs,
-  │               dashboard, analytics, alerts, settings
+  ├── routes/     auth (+ login throttling), apis (+ health checks), api_keys,
+  │               gateway, logs, dashboard, analytics, alerts, settings
   ├── schemas/    Pydantic v2 request/response validation contracts
-  ├── services/   ssrf guard, async httpx proxy_service, analytics,
-  │               rule-based risk & alert engine
+  ├── services/   ssrf guard, async httpx proxy_service, atomic redis_limiter,
+  │               analytics, rule-based risk & alert engine
   └── models/     SQLAlchemy 2 ORM (User, API, APIKey, Log, Alert, Settings, HealthCheck)
-        │                       │
-        ▼                       ▼
-PostgreSQL (Alembic 0003)   Registered Upstream APIs (via /gateway/{api_id}/*)
+        │                       │                       │
+        ▼                       ▼                       ▼
+PostgreSQL (Alembic 0004)   Redis (atomic Lua RL)   Upstream APIs (/gateway/*)
 ```
+
+### Rate Limiting & Outage Policy (`services/redis_limiter.py`)
+- **Algorithm:** Fixed-window counter executed atomically via Redis Lua script (`INCR` + `PEXPIRE` on first hit + `PTTL`). Trade-off: O(1) memory and atomic under concurrency, with up to ~2× burst across window boundaries (mitigated by the additive IP risk engine).
+- **Explicit Outage Policy (`REDIS_FAILURE_POLICY`):**
+  - `db_fallback` (default): falls back to PostgreSQL window counts for gateway traffic and a thread-safe in-memory window for `POST /auth/login`.
+  - `fail_closed`: rejects requests with HTTP `503 Service Unavailable` and marks `/health` as `degraded`.
+  - `fail_open`: explicitly allows traffic while logging warnings.
+- **Layered Enforcement Order on `/gateway/{api_id}/*`:**
+  1. Auth (`X-API-Key` or owner JWT)
+  2. Per-key RPM (`api_keys.rate_limit_rpm`)
+  3. Per-API RPM (`apis.rate_limit_rpm`)
+  4. IP Risk Engine (`compute_risk()` vs user `Settings.alert_threshold`)
+  5. SSRF check & proxy forwarding
 
 ### API Key & Gateway Auth Model
 - `api_keys` stores **only** SHA-256 `key_hash` and masked `key_prefix` (`aps_...`), scoped strictly to `(user_id, api_id)`.
