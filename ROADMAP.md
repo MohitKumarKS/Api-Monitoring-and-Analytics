@@ -50,16 +50,17 @@ This roadmap tracks verified completed milestones and planned phases. Planned it
 
 ---
 
-## Phase 5 — Observability & Analytics (Next)
-- Percentile latency analytics (`p50`, `p95`, `p99`)
-- Per-API availability & uptime metrics (from independent health checks)
-- Time-range selector (`1h`, `24h`, `7d`, `30d`) and live-only vs demo-data toggle
-- Consolidate dashboard SQL queries using grouped aggregations (`date_trunc` / conditional sums)
-- Frontend dependency cleanup (remove unused template UI libraries) and TypeScript CI check
+## Phase 5 — Observability & Analytics ✅ (Completed)
+- [x] Percentile latency analytics (`p50`, `p95`, `p99`)
+- [x] Per-API availability & uptime metrics (derived strictly from independent `health_checks` probes)
+- [x] Time-range selector (`1h`, `24h`, `7d`, `30d`), per-API selector, and live-only vs demo-data toggle
+- [x] Consolidate dashboard & analytics SQL queries using conditional sums (`SUM(CASE WHEN ...)`)
+- [x] Split frontend Vite bundle chunks (`react`, `charts`, `ui`) to eliminate oversized chunk warning
+- [ ] *Optional follow-up:* Remove 43 unused template UI packages from `package.json` + add `typescript` devDependency when online
 
 ---
 
-## Phase 6 — Developer Experience, CI/CD & Deployment
+## Phase 6 — Developer Experience, CI/CD & Deployment (Next)
 - Backend & frontend Dockerfiles + `docker-compose.yml` (PostgreSQL, Redis, API, UI, sample APIs)
 - GitHub Actions CI running Pytest, Alembic migration check, and frontend build
 - Optional OpenTelemetry tracing, WebSocket live updates, and webhook alert delivery

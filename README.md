@@ -2,11 +2,11 @@
 
 A full-stack **API Gateway, Observability, and Traffic Security** platform built with **React + TypeScript**, **FastAPI**, **SQLAlchemy 2**, and **PostgreSQL**.
 
-> **Current Status:** Phases 1–4 are complete (Stabilization, Real API Gateway, Per-API Key Management, and Atomic Redis Rate Limiting). Percentile latency analytics / UI hygiene (Phase 5) and Docker/CI (Phase 6) are **planned** and tracked in [ROADMAP.md](ROADMAP.md).
+> **Current Status:** Phases 1–5 are complete (Stabilization, Real API Gateway, Per-API Key Management, Atomic Redis Rate Limiting, and Percentile Observability & Analytics). Docker Compose, GitHub Actions CI, and deployment docs (Phase 6) are **planned** in [ROADMAP.md](ROADMAP.md).
 
 ---
 
-## Currently Implemented Features (Phases 1–4)
+## Currently Implemented Features (Phases 1–5)
 
 - **Authentication & Account Security**
   - User registration and login (`POST /auth/register`, `POST /auth/login`) with **bcrypt** password hashing and **HS256 JWT** access tokens.
@@ -52,8 +52,12 @@ A full-stack **API Gateway, Observability, and Traffic Security** platform built
   - Measures genuine handler duration with `time.perf_counter()`.
   - Enforces user-configured `Settings.alert_threshold` (HTTP 429 block) and `Settings.alerts_enabled` with alert cooldown deduplication.
   - Alerts management page (`GET /alerts`, `PATCH /alerts/{id}/resolve`) with detail modal.
-- **Analytics Dashboard**
-  - Recharts visualizations backed by PostgreSQL with real 24h vs previous-24h KPI deltas (no hardcoded percentage deltas).
+- **Observability & Percentile Analytics (Phase 5)**
+  - Real `p50`, `p95`, and `p99` latency percentiles (linear interpolation matching PostgreSQL `percentile_cont`).
+  - Time-range filtering (`1h`, `24h`, `7d`, `30d`), per-API filtering, and **Live Only vs. Include Demo** toggle showing exact `live_count` / `simulated_count` breakdown.
+  - Per-API **availability %** derived strictly from active `health_checks` probes (never conflated with traffic logs).
+  - Consolidated SQL aggregate queries (`SUM(CASE WHEN ...)`) + real 24h vs previous-24h KPI deltas.
+  - Vite `manualChunks` code splitting separating React, Recharts, and UI primitives.
 - **Automated Backend Tests**
   - Pytest + HTTPX suite (`backend/tests/`) covering auth, tenant isolation, API CRUD, log filtering/export, risk scoring, alert deduplication, SSRF protection, real TCP reverse-proxy forwarding, header redaction, and health checks.
 

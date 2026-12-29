@@ -4,7 +4,7 @@ API Sentinel follows a **modular monolith** architecture so backend concerns sta
 
 ---
 
-## Current Implemented Architecture (Phases 1–4)
+## Current Implemented Architecture (Phases 1–5)
 
 ```text
 React + TypeScript SPA (Vite + Tailwind v4 + Recharts)
