@@ -2,16 +2,21 @@
 
 A full-stack **API Gateway, Observability, and Traffic Security** platform built with **React + TypeScript**, **FastAPI**, **SQLAlchemy 2**, and **PostgreSQL**.
 
-> **Current Status:** Phase 1 (Engineering Stabilization) and **Phase 2 (Real API Gateway, SSRF-Protected Reverse Proxy & Active Health Checks)** are complete. Multi-key API credential validation (Phase 3) and Redis-backed atomic rate limiting (Phase 4) are **planned** and tracked honestly in [ROADMAP.md](ROADMAP.md).
+> **Current Status:** Phases 1, 2, and **3 (Per-API Key Lifecycle Management & `X-API-Key` Gateway Auth)** are complete. Atomic Redis rate limiting (Phase 4), percentile latency analytics (Phase 5), and Docker/CI (Phase 6) are **planned** and tracked in [ROADMAP.md](ROADMAP.md).
 
 ---
 
-## Currently Implemented Features (Phases 1 & 2)
+## Currently Implemented Features (Phases 1–3)
 
 - **Authentication & Account Security**
   - User registration and login (`POST /auth/register`, `POST /auth/login`) with **bcrypt** password hashing and **HS256 JWT** access tokens.
   - Profile view and update (`GET /auth/me`, `PUT /auth/me`) and password change (`POST /auth/change-password`).
-  - Hashed API key rotation (`POST /auth/generate-api-key`) storing SHA-256 hash + masked prefix; raw key shown once at generation. *(Note: incoming `x-api-key` validation for proxied traffic is planned for Phase 3.)*
+- **Per-API Key Lifecycle Management (Phase 3)**
+  - Dedicated `api_keys` table with SHA-256 `key_hash`, masked `key_prefix`, `rate_limit_rpm`, `is_active`, `last_used_at`, and optional `expires_at`.
+  - Multiple keys per API, create/list/revoke/reactivate/rotate/delete (`GET/POST /api-keys`, `PATCH/DELETE /api-keys/{id}`, `POST /api-keys/{id}/rotate`). Raw key displayed **only once** on creation/rotation.
+  - Gateway accepts **either** `X-API-Key` (validated via constant-time digest comparison, scoped strictly to its `api_id`, enforcing per-key RPM + `X-RateLimit-*` / `Retry-After` headers) or owner Bearer JWT.
+  - Logs attribute gateway hits via `logs.api_key_id` FK without ever persisting raw keys.
+  - Dedicated **API Keys** management UI (`/api-keys`).
 - **Multi-Tenant Data Isolation**
   - Strict `user_id` / `created_by` ownership scoping across APIs, Logs, CSV Exports, Alerts, Settings, Dashboard, and Analytics.
   - Composite database indexes (`logs(api_id, ip_address, timestamp)`, `alerts(user_id, status, created_at)`) and `ON DELETE CASCADE` / `SET NULL` constraints.
@@ -144,9 +149,8 @@ alembic revision -m "message"   # Create a new migration
 
 ## Current Limitations (Honest Status)
 
-- Gateway authentication currently uses the caller's JWT Bearer token; dedicated multi-key `x-api-key` validation is scheduled for **Phase 3**.
 - External email/Slack notifications and TOTP 2FA toggles persist user preferences only (no external delivery wired yet).
-- Rate limiting currently queries PostgreSQL directly; atomic Redis rate limiting is scheduled for **Phase 4**.
+- Per-key and IP-based rate limiting currently query PostgreSQL directly; atomic Redis rate limiting is scheduled for **Phase 4**.
 - Frontend has 43 unused UI packages inherited from an earlier template; cleanup and `tsc` dev dependency are tracked for **Phase 5**.
 
 ---

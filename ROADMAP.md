@@ -32,15 +32,15 @@ This roadmap tracks verified completed milestones and planned phases. Planned it
 
 ---
 
-## Phase 3 — Professional API Key Lifecycle Management (Next)
-- Add dedicated `api_keys` table (`user_id`, `api_id`, `name`, `key_prefix`, `key_hash`, `rate_limit_rpm`, `is_active`, `last_used_at`, `expires_at`, `created_at`)
-- Support multiple keys per API, revocation, rotation, and expiry enforcement
-- Validate incoming `x-api-key` credentials on `/gateway/*` routes
-- Build API Key Management UI page
+## Phase 3 — Professional API Key Lifecycle Management ✅ (Completed)
+- [x] Add dedicated `api_keys` table (`user_id`, `api_id`, `name`, `key_prefix`, `key_hash`, `rate_limit_rpm`, `is_active`, `last_used_at`, `expires_at`, `created_at`) + `logs.api_key_id` FK (Alembic `0003`)
+- [x] Support multiple keys per API, revocation, reactivation, rotation, and expiry enforcement
+- [x] Validate incoming `X-API-Key` credentials on `/gateway/*` routes with constant-time digest check, API scoping, and per-key RPM limiting
+- [x] Build dedicated API Keys management UI page (`/api-keys`) with one-time key reveal
 
 ---
 
-## Phase 4 — Advanced Traffic Security & Redis Rate Limiting
+## Phase 4 — Advanced Traffic Security & Redis Rate Limiting (Next)
 - Per-API and per-key atomic Redis rate limiting (fixed or sliding window via Lua/pipeline)
 - Explicit documented fallback policy when Redis is unavailable (no silent accidental fail-open)
 - Standard rate-limit response headers (`X-RateLimit-Limit`, `X-RateLimit-Remaining`, `Retry-After`)

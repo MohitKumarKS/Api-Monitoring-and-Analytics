@@ -4,27 +4,33 @@ API Sentinel follows a **modular monolith** architecture so backend concerns sta
 
 ---
 
-## Current Implemented Architecture (Phases 1 & 2)
+## Current Implemented Architecture (Phases 1–3)
 
 ```text
 React + TypeScript SPA (Vite + Tailwind v4 + Recharts)
         │  Axios + JWT Bearer Token
         ▼
 FastAPI Modular Monolith (backend/app/main.py)
-  ├── core/       config validation, bcrypt/JWT/API-key hashing, HTTPBearer dep
-  ├── routes/     auth, apis (+ health checks), gateway, logs, dashboard,
-  │               analytics, alerts, settings
+  ├── core/       config validation, bcrypt/JWT/API-key hashing, HTTPBearer dep,
+  │               dual gateway_auth (X-API-Key OR owner Bearer JWT)
+  ├── routes/     auth, apis (+ health checks), api_keys, gateway, logs,
+  │               dashboard, analytics, alerts, settings
   ├── schemas/    Pydantic v2 request/response validation contracts
   ├── services/   ssrf guard, async httpx proxy_service, analytics,
   │               rule-based risk & alert engine
-  └── models/     SQLAlchemy 2 ORM (User, API, Log, Alert, Settings, HealthCheck)
+  └── models/     SQLAlchemy 2 ORM (User, API, APIKey, Log, Alert, Settings, HealthCheck)
         │                       │
         ▼                       ▼
-PostgreSQL (Alembic 0002)   Registered Upstream APIs (via /gateway/{api_id}/*)
+PostgreSQL (Alembic 0003)   Registered Upstream APIs (via /gateway/{api_id}/*)
 ```
 
+### API Key & Gateway Auth Model
+- `api_keys` stores **only** SHA-256 `key_hash` and masked `key_prefix` (`aps_...`), scoped strictly to `(user_id, api_id)`.
+- Incoming `X-API-Key` credentials are validated using constant-time digest comparison (`hmac.compare_digest`), checked for `is_active`, expiry, and target `api_id` match (`403` on cross-API use).
+- Per-key `rate_limit_rpm` is enforced on `/gateway/{api_id}/*` with `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `Retry-After` headers. Logs attribute requests via `logs.api_key_id` FK (never raw keys).
+
 ### Gateway & SSRF Defense Model
-- `/gateway/{api_id}/{path:path}` requires a valid owner JWT (Phase 3 adds `x-api-key` auth).
+- `/gateway/{api_id}/{path:path}` accepts either a valid `X-API-Key` scoped to `api_id` or the owning user's Bearer JWT.
 - Every outbound proxy call and health probe runs `build_upstream_url()` + `validate_upstream_url()`:
   - Schemes limited to `http`/`https`; embedded credentials rejected.
   - Cloud metadata hosts/IPs (`169.254.169.254`, `metadata.google.internal`, etc.) blocked unconditionally.
