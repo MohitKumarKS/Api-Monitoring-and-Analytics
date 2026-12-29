@@ -7,8 +7,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import config
 from app.database import Base, engine, SessionLocal
-from app.models import User, API, Log, Alert, Settings  # noqa: F401
-from app.routes import auth, apis, logs, dashboard, analytics, alerts, settings
+from app.models import User, API, Log, Alert, Settings, HealthCheck  # noqa: F401
+from app.routes import auth, apis, logs, dashboard, analytics, alerts, settings, gateway
 
 logger = logging.getLogger("api_sentinel")
 
@@ -46,6 +46,7 @@ app.include_router(dashboard.router)
 app.include_router(analytics.router)
 app.include_router(alerts.router)
 app.include_router(settings.router)
+app.include_router(gateway.router)
 
 
 @app.get("/health", tags=["health"])

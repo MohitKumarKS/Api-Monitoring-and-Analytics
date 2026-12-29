@@ -1,13 +1,16 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user
-from app.database import get_db
+from app.database import get_db, utcnow
 from app.models.api import API
+from app.models.health_check import HealthCheck
 from app.models.log import Log
 from app.models.user import User
 from app.schemas.api import APICreate, APIOut, APIUpdate
+from app.schemas.health_check import HealthCheckHistoryResponse, HealthCheckOut
+from app.services.proxy_service import probe_health
 
 router = APIRouter(prefix="/apis", tags=["apis"])
 
@@ -51,6 +54,8 @@ def create_api(
         name=payload.name.strip(),
         base_url=payload.base_url,
         description=payload.description.strip() if payload.description else None,
+        health_check_path=payload.health_check_path,
+        timeout_seconds=payload.timeout_seconds,
         created_by=current_user.id,
     )
     db.add(api)
@@ -100,3 +105,84 @@ def delete_api(
         raise HTTPException(status_code=404, detail="API not found")
     db.delete(api)
     db.commit()
+
+
+@router.post("/{api_id}/health-check", response_model=HealthCheckOut, status_code=201)
+async def run_health_check(
+    api_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Run an active availability probe against the API's health endpoint."""
+    api = (
+        db.query(API)
+        .filter(API.id == api_id, API.created_by == current_user.id)
+        .first()
+    )
+    if not api:
+        raise HTTPException(status_code=404, detail="API not found")
+
+    result = await probe_health(
+        base_url=api.base_url,
+        health_check_path=api.health_check_path,
+        timeout_seconds=min(float(api.timeout_seconds or 5.0), 15.0),
+    )
+
+    hc = HealthCheck(
+        api_id=api.id,
+        status_code=result.status_code,
+        response_time_ms=result.response_time_ms,
+        is_healthy=result.is_healthy,
+        error_message=result.error_message,
+        checked_at=utcnow(),
+    )
+    db.add(hc)
+    db.commit()
+    db.refresh(hc)
+    return hc
+
+
+@router.get("/{api_id}/health-checks", response_model=HealthCheckHistoryResponse)
+def get_health_checks(
+    api_id: int,
+    limit: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return active health-check history and availability percentage for an API."""
+    api = (
+        db.query(API)
+        .filter(API.id == api_id, API.created_by == current_user.id)
+        .first()
+    )
+    if not api:
+        raise HTTPException(status_code=404, detail="API not found")
+
+    total_checks = (
+        db.query(func.count(HealthCheck.id))
+        .filter(HealthCheck.api_id == api.id)
+        .scalar()
+        or 0
+    )
+    healthy_checks = (
+        db.query(func.count(HealthCheck.id))
+        .filter(HealthCheck.api_id == api.id, HealthCheck.is_healthy.is_(True))
+        .scalar()
+        or 0
+    )
+    availability = (
+        round((healthy_checks / total_checks) * 100.0, 2) if total_checks > 0 else 0.0
+    )
+    checks = (
+        db.query(HealthCheck)
+        .filter(HealthCheck.api_id == api.id)
+        .order_by(HealthCheck.checked_at.desc())
+        .limit(limit)
+        .all()
+    )
+    return {
+        "api_id": api.id,
+        "availability_percent": availability,
+        "total_checks": total_checks,
+        "checks": checks,
+    }

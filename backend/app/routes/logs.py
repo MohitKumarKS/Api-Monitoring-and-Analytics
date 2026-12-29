@@ -128,7 +128,7 @@ def export_logs(
         writer.writerow([
             "ID", "API ID", "Timestamp", "Endpoint", "Method", "Status",
             "Response Time (ms)", "IP Address", "Region", "Risk Score",
-            "Risk Reason", "Simulated",
+            "Risk Reason", "Source", "Simulated",
         ])
         yield output.getvalue()
         output.seek(0)
@@ -146,6 +146,7 @@ def export_logs(
                 log.region,
                 f"{log.risk_score:.1f}",
                 log.risk_reason or "Normal",
+                log.source or "direct",
                 "yes" if log.is_simulated else "no",
             ])
             yield output.getvalue()
@@ -197,6 +198,7 @@ def simulate_traffic(
                 risk_score=risk_score,
                 risk_reason=risk_reason,
                 is_simulated=True,
+                source="simulated",
                 timestamp=ts,
             )
         )
@@ -261,6 +263,7 @@ def protected_api_demo(
         risk_score=risk_score,
         risk_reason=risk_reason,
         is_simulated=False,
+        source="protected_demo",
         timestamp=utcnow(),
     )
     db.add(log)

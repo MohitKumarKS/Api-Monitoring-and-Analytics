@@ -119,6 +119,7 @@ def seed():
                     risk_score=risk,
                     risk_reason=risk_reason_for(risk, status_code),
                     is_simulated=True,
+                    source="simulated",
                     timestamp=now - timedelta(
                         days=random.randint(0, 7),
                         hours=random.randint(0, 23),
@@ -143,6 +144,7 @@ def seed():
                     risk_score=risk,
                     risk_reason=risk_reason_for(risk, status_code),
                     is_simulated=True,
+                    source="simulated",
                     timestamp=now - timedelta(
                         hours=random.randint(0, 48),
                         minutes=random.randint(0, 59),
@@ -165,6 +167,7 @@ def seed():
                     risk_score=risk,
                     risk_reason=risk_reason_for(risk, 401),
                     is_simulated=True,
+                    source="simulated",
                     timestamp=now - timedelta(minutes=random.randint(1, 60)),
                 )
             )
