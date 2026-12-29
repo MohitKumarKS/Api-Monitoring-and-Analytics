@@ -46,6 +46,11 @@ class AppConfig:
     DEFAULT_FREQ_WINDOW_SECONDS: int
     DEFAULT_ERROR_WINDOW_SECONDS: int
     DEFAULT_SPIKE_WINDOW_SECONDS: int
+    # Gateway / reverse-proxy defaults
+    GATEWAY_TIMEOUT_SECONDS: float
+    GATEWAY_MAX_BODY_BYTES: int
+    GATEWAY_ALLOWED_LOCAL_HOSTS: tuple[str, ...]
+    GATEWAY_ALLOW_LOCAL_IN_DEV: bool
 
 
 def load_config() -> AppConfig:
@@ -91,6 +96,28 @@ def load_config() -> AppConfig:
         raise RuntimeError("Wildcard CORS_ORIGINS ('*') is not permitted in production.")
 
     default_auto_create = environment == "development"
+    local_hosts_raw = _parse_csv(
+        os.getenv("GATEWAY_ALLOWED_LOCAL_HOSTS"),
+        default=[],
+    )
+    # In production, never allow local/loopback targets via dev allowlist
+    allow_local_in_dev = (
+        False
+        if environment == "production"
+        else _parse_bool(os.getenv("GATEWAY_ALLOW_LOCAL_IN_DEV"), False)
+    )
+    allowed_local_hosts = (
+        () if environment == "production" else tuple(h.lower() for h in local_hosts_raw)
+    )
+
+    gateway_timeout = float(os.getenv("GATEWAY_TIMEOUT_SECONDS", "10.0"))
+    if gateway_timeout <= 0 or gateway_timeout > 60:
+        raise RuntimeError("GATEWAY_TIMEOUT_SECONDS must be between 0 and 60.")
+
+    gateway_max_body = int(os.getenv("GATEWAY_MAX_BODY_BYTES", str(5 * 1024 * 1024)))
+    if gateway_max_body <= 0:
+        raise RuntimeError("GATEWAY_MAX_BODY_BYTES must be positive.")
+
     return AppConfig(
         ENVIRONMENT=environment,
         DATABASE_URL=database_url,
@@ -107,6 +134,10 @@ def load_config() -> AppConfig:
         DEFAULT_FREQ_WINDOW_SECONDS=int(os.getenv("DEFAULT_FREQ_WINDOW_SECONDS", "60")),
         DEFAULT_ERROR_WINDOW_SECONDS=int(os.getenv("DEFAULT_ERROR_WINDOW_SECONDS", "300")),
         DEFAULT_SPIKE_WINDOW_SECONDS=int(os.getenv("DEFAULT_SPIKE_WINDOW_SECONDS", "10")),
+        GATEWAY_TIMEOUT_SECONDS=gateway_timeout,
+        GATEWAY_MAX_BODY_BYTES=gateway_max_body,
+        GATEWAY_ALLOWED_LOCAL_HOSTS=allowed_local_hosts,
+        GATEWAY_ALLOW_LOCAL_IN_DEV=allow_local_in_dev,
     )
 
 
