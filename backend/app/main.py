@@ -1,23 +1,43 @@
-from fastapi import FastAPI
+import logging
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
-from app.database import engine
-from app.models import User, API, Log, Alert, Settings  # noqa: F401 — ensures models are registered
-from app.database import Base
+from app.core.config import config
+from app.database import Base, engine, SessionLocal
+from app.models import User, API, Log, Alert, Settings  # noqa: F401
 from app.routes import auth, apis, logs, dashboard, analytics, alerts, settings
 
-# Create all tables on startup
-Base.metadata.create_all(bind=engine)
+logger = logging.getLogger("api_sentinel")
 
-app = FastAPI(title="API Monitor", version="2.0.0")
+if config.AUTO_CREATE_TABLES:
+    Base.metadata.create_all(bind=engine)
+
+app = FastAPI(
+    title="API Sentinel",
+    version="2.1.0",
+    description="API Gateway, Observability, and Traffic Security Platform",
+)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=config.CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-API-Key"],
 )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "An internal server error occurred."},
+    )
+
 
 app.include_router(auth.router)
 app.include_router(apis.router)
@@ -28,6 +48,21 @@ app.include_router(alerts.router)
 app.include_router(settings.router)
 
 
-@app.get("/health")
+@app.get("/health", tags=["health"])
 def health():
-    return {"status": "ok", "version": "2.0.0"}
+    db_ok = False
+    try:
+        with SessionLocal() as db:
+            db.execute(text("SELECT 1"))
+            db_ok = True
+    except SQLAlchemyError:
+        db_ok = False
+
+    status_label = "ok" if db_ok else "degraded"
+    payload = {
+        "status": status_label,
+        "version": app.version,
+        "environment": config.ENVIRONMENT,
+        "database": db_ok,
+    }
+    return JSONResponse(status_code=200 if db_ok else 503, content=payload)
