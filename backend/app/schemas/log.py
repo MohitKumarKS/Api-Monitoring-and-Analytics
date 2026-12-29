@@ -15,6 +15,7 @@ class LogOut(BaseModel):
     risk_score: float
     risk_reason: Optional[str] = "Normal"
     is_simulated: bool = False
+    source: str = "direct"
     timestamp: datetime
 
     model_config = {"from_attributes": True}

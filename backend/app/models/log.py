@@ -23,6 +23,7 @@ class Log(Base):
     risk_score = Column(Float, default=0.0, nullable=False)
     risk_reason = Column(String, nullable=True, default="Normal")
     is_simulated = Column(Boolean, default=False, nullable=False)
+    source = Column(String(32), default="direct", nullable=False, index=True)
     timestamp = Column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
 
     api = relationship("API", back_populates="logs")
