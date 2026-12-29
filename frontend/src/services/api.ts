@@ -41,7 +41,8 @@ export const changePassword = (data: { current_password: string; new_password: s
 export const generateApiKey = () => api.post('/auth/generate-api-key');
 
 // Dashboard
-export const getDashboard = () => api.get('/dashboard');
+export const getDashboard = (params?: { include_simulated?: boolean; api_id?: number }) =>
+  api.get('/dashboard', { params });
 
 // APIs & Health Checks
 export const getAPIs = () => api.get('/apis');
@@ -118,7 +119,11 @@ export const exportLogsUrl = (params: {
 };
 
 // Analytics
-export const getAnalytics = () => api.get('/analytics');
+export const getAnalytics = (params?: {
+  time_range?: '1h' | '24h' | '7d' | '30d';
+  include_simulated?: boolean;
+  api_id?: number;
+}) => api.get('/analytics', { params });
 
 // Alerts
 export const getAlerts = () => api.get('/alerts');

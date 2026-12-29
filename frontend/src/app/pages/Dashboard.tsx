@@ -7,6 +7,7 @@ import {
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
 } from 'recharts';
 import { getDashboard, getLogs, simulateTraffic } from '../../services/api';
+import { Switch } from '../components/ui/switch';
 import { useNavigate } from 'react-router-dom';
 
 interface RiskyIP { ip: string; requests: number; risk: number }
@@ -19,6 +20,8 @@ interface DashboardData {
   active_alerts: number;
   threat_level: string;
   avg_risk_score: number;
+  latency_percentiles?: { p50: number; p95: number; p99: number };
+  data_breakdown?: { live_count: number; simulated_count: number };
   changes: {
     total_requests: number | null;
     error_rate: number | null;
@@ -50,12 +53,13 @@ export function Dashboard() {
   const [error, setError] = useState('');
   const [simulating, setSimulating] = useState(false);
   const [simMsg, setSimMsg] = useState('');
+  const [includeSimulated, setIncludeSimulated] = useState(true);
 
   const fetchAll = useCallback(async () => {
     setError('');
     try {
       const [dashRes, logsRes] = await Promise.all([
-        getDashboard(),
+        getDashboard({ include_simulated: includeSimulated }),
         getLogs({ page: 1, page_size: 5 }),
       ]);
       setData(dashRes.data);
@@ -65,7 +69,7 @@ export function Dashboard() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [includeSimulated]);
 
   useEffect(() => {
     fetchAll();
@@ -138,6 +142,10 @@ export function Dashboard() {
           <p className="text-[#94A3B8]">API performance and traffic security overview (24h deltas)</p>
         </div>
         <div className="flex items-center gap-3">
+          <label className="flex items-center gap-2 text-xs text-[#94A3B8] bg-[#1E293B] border border-white/10 rounded-lg px-3 py-2 cursor-pointer">
+            <Switch checked={!includeSimulated} onCheckedChange={(liveOnly) => setIncludeSimulated(!liveOnly)} />
+            <span>Live only</span>
+          </label>
           {simMsg && <span className="text-sm text-[#94A3B8]">{simMsg}</span>}
           <button
             onClick={handleSimulate}
