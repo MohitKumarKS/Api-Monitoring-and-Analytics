@@ -51,6 +51,11 @@ class AppConfig:
     GATEWAY_MAX_BODY_BYTES: int
     GATEWAY_ALLOWED_LOCAL_HOSTS: tuple[str, ...]
     GATEWAY_ALLOW_LOCAL_IN_DEV: bool
+    # Redis & advanced rate limiting defaults (Phase 4)
+    REDIS_URL: str
+    REDIS_FAILURE_POLICY: str
+    LOGIN_RATE_LIMIT_PER_MINUTE: int
+    DEFAULT_API_RATE_LIMIT_RPM: int
 
 
 def load_config() -> AppConfig:
@@ -118,6 +123,19 @@ def load_config() -> AppConfig:
     if gateway_max_body <= 0:
         raise RuntimeError("GATEWAY_MAX_BODY_BYTES must be positive.")
 
+    redis_url = os.getenv("REDIS_URL", "").strip()
+    redis_failure_policy = os.getenv("REDIS_FAILURE_POLICY", "db_fallback").strip().lower()
+    if redis_failure_policy not in {"db_fallback", "fail_closed", "fail_open"}:
+        raise RuntimeError(
+            "Invalid REDIS_FAILURE_POLICY. Must be one of: db_fallback, fail_closed, fail_open."
+        )
+    login_rl = int(os.getenv("LOGIN_RATE_LIMIT_PER_MINUTE", "10"))
+    if login_rl <= 0:
+        raise RuntimeError("LOGIN_RATE_LIMIT_PER_MINUTE must be positive.")
+    default_api_rl = int(os.getenv("DEFAULT_API_RATE_LIMIT_RPM", "120"))
+    if default_api_rl <= 0:
+        raise RuntimeError("DEFAULT_API_RATE_LIMIT_RPM must be positive.")
+
     return AppConfig(
         ENVIRONMENT=environment,
         DATABASE_URL=database_url,
@@ -138,6 +156,10 @@ def load_config() -> AppConfig:
         GATEWAY_MAX_BODY_BYTES=gateway_max_body,
         GATEWAY_ALLOWED_LOCAL_HOSTS=allowed_local_hosts,
         GATEWAY_ALLOW_LOCAL_IN_DEV=allow_local_in_dev,
+        REDIS_URL=redis_url,
+        REDIS_FAILURE_POLICY=redis_failure_policy,
+        LOGIN_RATE_LIMIT_PER_MINUTE=login_rl,
+        DEFAULT_API_RATE_LIMIT_RPM=default_api_rl,
     )
 
 

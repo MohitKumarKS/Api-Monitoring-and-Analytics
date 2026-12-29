@@ -56,6 +56,7 @@ def create_api(
         description=payload.description.strip() if payload.description else None,
         health_check_path=payload.health_check_path,
         timeout_seconds=payload.timeout_seconds,
+        rate_limit_rpm=payload.rate_limit_rpm,
         created_by=current_user.id,
     )
     db.add(api)

@@ -13,6 +13,7 @@ class API(Base):
     description = Column(Text, nullable=True)
     health_check_path = Column(String(255), default="/health", nullable=False)
     timeout_seconds = Column(Float, default=10.0, nullable=False)
+    rate_limit_rpm = Column(Integer, default=120, nullable=False)
     created_by = Column(
         Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )

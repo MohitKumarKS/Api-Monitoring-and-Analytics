@@ -29,6 +29,7 @@ class APICreate(BaseModel):
     description: Optional[str] = Field(None, max_length=1000)
     health_check_path: str = Field("/health", max_length=255)
     timeout_seconds: float = Field(10.0, gt=0, le=60)
+    rate_limit_rpm: int = Field(120, ge=1, le=100000)
 
     @field_validator("base_url")
     @classmethod
@@ -47,6 +48,7 @@ class APIUpdate(BaseModel):
     description: Optional[str] = Field(None, max_length=1000)
     health_check_path: Optional[str] = Field(None, max_length=255)
     timeout_seconds: Optional[float] = Field(None, gt=0, le=60)
+    rate_limit_rpm: Optional[int] = Field(None, ge=1, le=100000)
 
     @field_validator("base_url")
     @classmethod
@@ -70,6 +72,7 @@ class APIOut(BaseModel):
     description: Optional[str]
     health_check_path: str = "/health"
     timeout_seconds: float = 10.0
+    rate_limit_rpm: int = 120
     created_by: int
     created_at: datetime
     total_requests: int = 0
