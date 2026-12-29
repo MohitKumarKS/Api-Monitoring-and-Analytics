@@ -4,30 +4,25 @@ Seed script — run from inside the backend/ folder:
     cd backend
     python -m app.seed
 
-Or directly:
-
-    cd backend/app
-    python seed.py
+Populates an explicitly labeled demo dataset (all seeded logs have is_simulated=True).
 """
-import random
-import secrets
-import sys
 import os
-from datetime import datetime, timedelta
+import random
+import sys
+from datetime import timedelta
 
-# Make sure the backend/ directory is on the path regardless of how this is invoked
-_here = os.path.dirname(os.path.abspath(__file__))          # backend/app/
-_root = os.path.dirname(_here)                               # backend/
+_here = os.path.dirname(os.path.abspath(__file__))
+_root = os.path.dirname(_here)
 if _root not in sys.path:
     sys.path.insert(0, _root)
 
-from app.database import SessionLocal, engine, Base
-from app.models.user import User
+from app.core.security import generate_raw_api_key, hash_password
+from app.database import Base, SessionLocal, engine, utcnow
+from app.models.alert import Alert
 from app.models.api import API
 from app.models.log import Log
-from app.models.alert import Alert
 from app.models.settings import Settings
-from app.core.security import hash_password
+from app.models.user import User
 
 REGIONS = ["US-East", "US-West", "EU-West", "AP-South", "AP-East"]
 METHODS = ["GET", "GET", "GET", "POST", "POST", "PUT", "DELETE"]
@@ -39,170 +34,184 @@ ENDPOINTS = [
     "/api/payments", "/api/payments/confirm",
 ]
 STATUS_CODES = [200, 200, 200, 200, 201, 201, 204, 400, 401, 404, 500]
-IPS = [f"192.168.{random.randint(1, 5)}.{i}" for i in range(1, 21)]
+IPS = [f"192.168.1.{i}" for i in range(1, 21)]
 
 
 def risk_reason_for(score: float, status: int) -> str:
     if score >= 70:
-        return random.choice(["Unusual traffic spike", "Repeated failed requests", "Burst spike detected"])
-    elif score >= 30:
-        return random.choice(["High request frequency", "Multiple failed requests", "Elevated request rate"])
-    elif status >= 400:
-        return "Failed request"
-    return "Normal"
+        return random.choice(["Simulated traffic spike", "Simulated repeated failures"])
+    if score >= 30:
+        return random.choice(["Simulated high frequency", "Simulated elevated rate"])
+    if status >= 400:
+        return "Simulated failed request"
+    return "Simulated normal traffic"
 
 
 def seed():
-    # Always create tables first — safe to call even if they already exist
     Base.metadata.create_all(bind=engine)
     print("[OK] Tables verified / created.")
 
     db = SessionLocal()
     try:
-        if db.query(User).filter(User.email == "demo@apimonitor.com").first():
+        demo_email = "demo@apimonitor.com"
+        if db.query(User).filter(User.email == demo_email).first():
             print("[INFO] Database already seeded. Skipping.")
             return
 
-        # ── Demo user ──────────────────────────────────────────────────────────
+        demo_password = os.getenv("DEMO_USER_PASSWORD", "demo1234")
+        _, key_prefix, key_hash = generate_raw_api_key()
         user = User(
-            email="demo@apimonitor.com",
-            password_hash=hash_password("demo1234"),
+            email=demo_email,
+            password_hash=hash_password(demo_password),
             name="Demo User",
-            api_key=secrets.token_hex(16),
+            api_key_hash=key_hash,
+            api_key_prefix=key_prefix,
         )
         db.add(user)
         db.flush()
 
-        db.add(Settings(
-            user_id=user.id,
-            email_notifications=True,
-            slack_notifications=False,
-            alerts_enabled=True,
-            two_factor_auth=False,
-            alert_threshold=70.0,
-        ))
+        db.add(
+            Settings(
+                user_id=user.id,
+                email_notifications=True,
+                slack_notifications=False,
+                alerts_enabled=True,
+                two_factor_auth=False,
+                alert_threshold=70.0,
+            )
+        )
 
-        # ── APIs ───────────────────────────────────────────────────────────────
         api_data = [
-            ("User Service API",      "https://api.example.com/users",    "Handles user management and profiles"),
-            ("Payment Gateway",       "https://api.example.com/payments", "Processes payments and transactions"),
-            ("Product Catalog",       "https://api.example.com/products", "Manages product listings and inventory"),
-            ("Order Management",      "https://api.example.com/orders",   "Tracks and manages customer orders"),
-            ("Authentication Service","https://api.example.com/auth",     "Handles login, tokens, and sessions"),
+            ("User Service API", "https://api.example.com/users", "Handles user management and profiles"),
+            ("Payment Gateway", "https://api.example.com/payments", "Processes payments and transactions"),
+            ("Product Catalog", "https://api.example.com/products", "Manages product listings and inventory"),
+            ("Order Management", "https://api.example.com/orders", "Tracks and manages customer orders"),
+            ("Authentication Service", "https://api.example.com/auth", "Handles login, tokens, and sessions"),
         ]
+        now = utcnow()
         apis = []
         for name, url, desc in api_data:
-            a = API(
-                name=name, base_url=url, description=desc, created_by=user.id,
-                created_at=datetime.utcnow() - timedelta(days=random.randint(10, 60)),
+            api = API(
+                name=name,
+                base_url=url,
+                description=desc,
+                created_by=user.id,
+                created_at=now - timedelta(days=random.randint(10, 60)),
             )
-            db.add(a)
-            apis.append(a)
+            db.add(api)
+            apis.append(api)
         db.flush()
 
-        # ── Logs ───────────────────────────────────────────────────────────────
         logs = []
-
-        # 500 normal logs — last 8 days
         for _ in range(500):
-            a = random.choice(apis)
-            status = random.choice(STATUS_CODES)
+            api = random.choice(apis)
+            status_code = random.choice(STATUS_CODES)
             risk = round(random.uniform(0, 28), 2)
-            logs.append(Log(
-                api_id=a.id,
-                endpoint=random.choice(ENDPOINTS),
-                method=random.choice(METHODS),
-                status_code=status,
-                response_time=random.randint(30, 1500),
-                ip_address=random.choice(IPS),
-                region=random.choice(REGIONS),
-                risk_score=risk,
-                risk_reason=risk_reason_for(risk, status),
-                timestamp=datetime.utcnow() - timedelta(
-                    days=random.randint(0, 7),
-                    hours=random.randint(0, 23),
-                    minutes=random.randint(0, 59),
-                ),
-            ))
+            logs.append(
+                Log(
+                    api_id=api.id,
+                    endpoint=random.choice(ENDPOINTS),
+                    method=random.choice(METHODS),
+                    status_code=status_code,
+                    response_time=random.randint(30, 1500),
+                    ip_address=random.choice(IPS),
+                    region=random.choice(REGIONS),
+                    risk_score=risk,
+                    risk_reason=risk_reason_for(risk, status_code),
+                    is_simulated=True,
+                    timestamp=now - timedelta(
+                        days=random.randint(0, 7),
+                        hours=random.randint(0, 23),
+                        minutes=random.randint(0, 59),
+                    ),
+                )
+            )
 
-        # 30 medium-risk logs — last 48 h
         for _ in range(30):
-            a = random.choice(apis)
-            status = random.choice([400, 401, 403, 404])
+            api = random.choice(apis)
+            status_code = random.choice([400, 401, 403, 404])
             risk = round(random.uniform(30, 69), 2)
-            logs.append(Log(
-                api_id=a.id,
-                endpoint=random.choice(["/api/auth/login", "/api/users", "/api/payments"]),
-                method=random.choice(["POST", "GET"]),
-                status_code=status,
-                response_time=random.randint(40, 200),
-                ip_address=f"172.16.{random.randint(0, 5)}.{random.randint(1, 50)}",
-                region=random.choice(REGIONS),
-                risk_score=risk,
-                risk_reason=risk_reason_for(risk, status),
-                timestamp=datetime.utcnow() - timedelta(
-                    hours=random.randint(0, 48),
-                    minutes=random.randint(0, 59),
-                ),
-            ))
+            logs.append(
+                Log(
+                    api_id=api.id,
+                    endpoint=random.choice(["/api/auth/login", "/api/users", "/api/payments"]),
+                    method=random.choice(["POST", "GET"]),
+                    status_code=status_code,
+                    response_time=random.randint(40, 200),
+                    ip_address=f"172.16.{random.randint(0, 5)}.{random.randint(1, 50)}",
+                    region=random.choice(REGIONS),
+                    risk_score=risk,
+                    risk_reason=risk_reason_for(risk, status_code),
+                    is_simulated=True,
+                    timestamp=now - timedelta(
+                        hours=random.randint(0, 48),
+                        minutes=random.randint(0, 59),
+                    ),
+                )
+            )
 
-        # 15 high-risk logs from attacker IP — last 60 min
         for _ in range(15):
-            a = random.choice(apis)
+            api = random.choice(apis)
             risk = round(random.uniform(72, 97), 2)
-            logs.append(Log(
-                api_id=a.id,
-                endpoint="/api/auth/login",
-                method="POST",
-                status_code=401,
-                response_time=random.randint(40, 80),
-                ip_address="10.0.0.99",
-                region="US-East",
-                risk_score=risk,
-                risk_reason=risk_reason_for(risk, 401),
-                timestamp=datetime.utcnow() - timedelta(minutes=random.randint(1, 60)),
-            ))
+            logs.append(
+                Log(
+                    api_id=api.id,
+                    endpoint="/api/auth/login",
+                    method="POST",
+                    status_code=401,
+                    response_time=random.randint(40, 80),
+                    ip_address="10.0.0.99",
+                    region="US-East",
+                    risk_score=risk,
+                    risk_reason=risk_reason_for(risk, 401),
+                    is_simulated=True,
+                    timestamp=now - timedelta(minutes=random.randint(1, 60)),
+                )
+            )
 
         db.add_all(logs)
 
-        # ── Alerts ─────────────────────────────────────────────────────────────
         alert_rows = [
-            ("error",   "High Error Rate Detected",
-             "Payment Gateway API error rate exceeded 5% threshold",
-             "critical", "active"),
+            ("error", "High Error Rate Detected",
+             "[DEMO] Payment Gateway API error rate exceeded 5% threshold",
+             "critical", "active", apis[1].id, None),
             ("warning", "Slow Response Time",
-             "User Service API response time increased to 450ms",
-             "warning", "active"),
+             "[DEMO] User Service API response time increased to 450ms",
+             "warning", "active", apis[0].id, None),
             ("success", "Issue Resolved",
-             "Database connection pool has been restored to normal",
-             "resolved", "resolved"),
-            ("info",    "Maintenance Scheduled",
-             "System maintenance scheduled for next Sunday at 2:00 AM UTC",
-             "info", "active"),
-            ("error",   "Rate Limit Exceeded",
-             "API 'Auth Service' blocked traffic from IP 10.0.0.99. "
-             "Reason: Repeated failed requests. Risk score: 88/100.",
-             "critical", "active"),
+             "[DEMO] Database connection pool has been restored to normal",
+             "resolved", "resolved", None, None),
+            ("info", "Maintenance Scheduled",
+             "[DEMO] System maintenance scheduled for next Sunday at 2:00 AM UTC",
+             "info", "active", None, None),
+            ("error", "Rate Limit Exceeded",
+             "[DEMO] Auth Service flagged traffic from IP 10.0.0.99 (risk 88/100).",
+             "critical", "active", apis[4].id, "10.0.0.99"),
             ("warning", "Elevated Risk Detected",
-             "Product Catalog flagged traffic from IP 172.16.0.12. "
-             "Reason: High request frequency. Risk score: 45/100.",
-             "warning", "active"),
+             "[DEMO] Product Catalog flagged traffic from IP 172.16.0.12 (risk 45/100).",
+             "warning", "active", apis[2].id, "172.16.0.12"),
             ("success", "Deployment Successful",
-             "New version v2.1.0 deployed successfully to production",
-             "resolved", "resolved"),
+             "[DEMO] Demo dataset initialized successfully",
+             "resolved", "resolved", None, None),
         ]
-        for i, (atype, title, msg, severity, astatus) in enumerate(alert_rows):
-            db.add(Alert(
-                type=atype, title=title, message=msg,
-                severity=severity, status=astatus,
-                created_at=datetime.utcnow() - timedelta(hours=i * 2 + 1),
-            ))
+        for i, (atype, title, msg, severity, astatus, api_id, ip_addr) in enumerate(alert_rows):
+            db.add(
+                Alert(
+                    user_id=user.id,
+                    api_id=api_id,
+                    ip_address=ip_addr,
+                    type=atype,
+                    title=title,
+                    message=msg,
+                    severity=severity,
+                    status=astatus,
+                    created_at=now - timedelta(hours=i * 2 + 1),
+                )
+            )
 
         db.commit()
-        print("[OK] Database seeded successfully!")
-        print("   Demo login : demo@apimonitor.com")
-        print("   Password   : demo1234")
-
+        print("[OK] Demo database seeded successfully!")
+        print(f"   Demo email : {demo_email}")
     except Exception as exc:
         db.rollback()
         print(f"[ERROR] Seed failed: {exc}")

@@ -1,5 +1,5 @@
-from pydantic import BaseModel
 from typing import Optional
+from pydantic import BaseModel, Field
 
 
 class SettingsOut(BaseModel):
@@ -19,4 +19,4 @@ class SettingsUpdate(BaseModel):
     slack_notifications: Optional[bool] = None
     alerts_enabled: Optional[bool] = None
     two_factor_auth: Optional[bool] = None
-    alert_threshold: Optional[float] = None
+    alert_threshold: Optional[float] = Field(None, ge=0, le=100)

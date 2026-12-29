@@ -1,10 +1,13 @@
-from pydantic import BaseModel
 from datetime import datetime
 from typing import Optional
+from pydantic import BaseModel
 
 
 class AlertOut(BaseModel):
     id: int
+    user_id: int
+    api_id: Optional[int] = None
+    ip_address: Optional[str] = None
     type: str
     title: str
     message: str
