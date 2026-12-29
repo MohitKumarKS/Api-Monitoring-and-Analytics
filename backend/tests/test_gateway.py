@@ -110,14 +110,15 @@ def test_gateway_proxies_all_methods_redacts_secrets_and_logs_real_metrics(
     ).json()
     api_id = api["id"]
 
-    # GET with query string — must NOT leak Authorization or X-API-Key to upstream!
-    req_headers = {**headers, "X-API-Key": "should-not-leak", "X-Custom": "hello"}
+    # GET with query string — must NOT leak Authorization, Cookie, or X-Auth-Token to upstream!
+    req_headers = {**headers, "Cookie": "session=secret", "X-Auth-Token": "should-not-leak", "X-Custom": "hello"}
     r_get = client.get(f"/gateway/{api_id}/echo?foo=bar", headers=req_headers)
     assert r_get.status_code == 200
     body = r_get.json()
     assert body["path"] == "/echo?foo=bar"
     assert "authorization" not in body["headers"]
-    assert "x-api-key" not in body["headers"]
+    assert "cookie" not in body["headers"]
+    assert "x-auth-token" not in body["headers"]
     assert body["headers"].get("x-custom") == "hello"
     assert "x-gateway-latency-ms" in r_get.headers
 
