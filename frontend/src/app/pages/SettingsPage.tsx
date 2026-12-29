@@ -294,8 +294,8 @@ export function SettingsPage() {
           </span>
         </div>
         <p className="text-sm text-[#94A3B8] mb-6">
-          Only a SHA-256 hash is stored in PostgreSQL. Full key values are displayed once at rotation.
-          (Multi-key gateway validation planned for Phase 3.)
+          Account key stored as a SHA-256 hash; full key values are displayed once at rotation.
+          For per-API gateway credentials with expiry, revocation, and RPM limits, use the dedicated <strong className="text-[#E2E8F0]">API Keys</strong> page.
         </p>
 
         <div className="space-y-4">

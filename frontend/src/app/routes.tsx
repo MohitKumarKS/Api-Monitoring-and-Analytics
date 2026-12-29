@@ -4,6 +4,7 @@ import { ProtectedRoute } from './components/ProtectedRoute';
 import { LoginPage } from './pages/LoginPage';
 import { Dashboard } from './pages/Dashboard';
 import { APIsPage } from './pages/APIsPage';
+import { ApiKeysPage } from './pages/ApiKeysPage';
 import { LogsPage } from './pages/LogsPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { AlertsPage } from './pages/AlertsPage';
@@ -29,6 +30,10 @@ export const router = createBrowserRouter([
           {
             path: 'apis',
             Component: APIsPage,
+          },
+          {
+            path: 'api-keys',
+            Component: ApiKeysPage,
           },
           {
             path: 'logs',

@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   Database,
+  KeyRound,
   FileText,
   BarChart3,
   Bell,
@@ -17,6 +18,7 @@ export function Sidebar() {
   const navItems = [
     { icon: LayoutDashboard, label: 'Dashboard', path: '/dashboard' },
     { icon: Database, label: 'APIs', path: '/apis' },
+    { icon: KeyRound, label: 'API Keys', path: '/api-keys' },
     { icon: FileText, label: 'Logs', path: '/logs' },
     { icon: BarChart3, label: 'Analytics', path: '/analytics' },
     { icon: Bell, label: 'Alerts', path: '/alerts' },

@@ -69,6 +69,22 @@ export const getHealthChecks = (id: number, limit = 10) =>
 export const getGatewayUrl = (id: number) =>
   `${import.meta.env.VITE_API_URL ?? 'http://localhost:8000'}/gateway/${id}/`;
 
+// Per-API Keys (Phase 3)
+export const getAPIKeys = (apiId?: number) =>
+  api.get('/api-keys', { params: apiId !== undefined ? { api_id: apiId } : undefined });
+export const createAPIKey = (data: {
+  api_id: number;
+  name: string;
+  rate_limit_rpm: number;
+  expires_in_days?: number;
+}) => api.post('/api-keys', data);
+export const updateAPIKey = (
+  id: number,
+  data: { name?: string; rate_limit_rpm?: number; is_active?: boolean }
+) => api.patch(`/api-keys/${id}`, data);
+export const rotateAPIKey = (id: number) => api.post(`/api-keys/${id}/rotate`);
+export const deleteAPIKey = (id: number) => api.delete(`/api-keys/${id}`);
+
 // Logs
 export const getLogs = (params: {
   search?: string;
