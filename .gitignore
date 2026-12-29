@@ -11,13 +11,37 @@ build/
 venv/
 env/
 
+# Testing / Lint / Type caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+coverage/
+.coverage
+htmlcov/
+
 # Environment variables — never commit real credentials
+.env
+.env.*
+!.env.example
 backend/.env
+frontend/.env
 
 # Node
 frontend/node_modules/
+node_modules/
 frontend/dist/
 frontend/.vite/
+
+# Local databases & logs
+*.log
+*.db
+*.sqlite
+*.sqlite3
+
+# Certificates & private keys
+*.pem
+*.key
+*.crt
 
 # OS
 .DS_Store

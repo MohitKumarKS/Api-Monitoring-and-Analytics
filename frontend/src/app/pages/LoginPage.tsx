@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Activity, Lock, Mail, Github, Chrome, AlertCircle } from 'lucide-react';
+import { Activity, Lock, Mail, AlertCircle } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
@@ -106,26 +106,6 @@ export function LoginPage() {
               {loading ? 'Signing in...' : 'Sign In'}
             </Button>
           </form>
-
-          <div className="relative my-6">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-white/10" />
-            </div>
-            <div className="relative flex justify-center text-sm">
-              <span className="px-4 bg-[#1E293B] text-[#94A3B8]">Demo credentials pre-filled</span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <button className="flex items-center justify-center gap-2 h-12 bg-[#0F172A] border border-white/10 rounded-lg text-[#E2E8F0] hover:bg-white/5 transition-all opacity-50 cursor-not-allowed">
-              <Github className="w-5 h-5" />
-              <span>GitHub</span>
-            </button>
-            <button className="flex items-center justify-center gap-2 h-12 bg-[#0F172A] border border-white/10 rounded-lg text-[#E2E8F0] hover:bg-white/5 transition-all opacity-50 cursor-not-allowed">
-              <Chrome className="w-5 h-5" />
-              <span>Google</span>
-            </button>
-          </div>
 
           <p className="text-center text-sm text-[#94A3B8] mt-6">
             Don't have an account?{' '}
