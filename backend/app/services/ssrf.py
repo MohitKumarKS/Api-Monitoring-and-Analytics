@@ -149,10 +149,10 @@ def build_upstream_url(base_url: str, subpath: str = "") -> str:
     if "\\" in subpath or any(ord(ch) < 32 for ch in subpath):
         raise SSRFBlockedError("Invalid characters in request path.")
 
-    stripped_sub = subpath.lstrip("/")
-    if stripped_sub.startswith("//") or "://" in stripped_sub:
+    if subpath.startswith("//") or "://" in subpath:
         raise SSRFBlockedError("Absolute URLs are not allowed in gateway path.")
 
+    stripped_sub = subpath.lstrip("/")
     segments = [seg for seg in stripped_sub.split("/") if seg != ""]
     if any(seg in {".", ".."} for seg in segments):
         raise SSRFBlockedError("Path traversal segments are not allowed.")
@@ -161,11 +161,12 @@ def build_upstream_url(base_url: str, subpath: str = "") -> str:
     if base.scheme.lower() not in _ALLOWED_SCHEMES or not base.hostname:
         raise SSRFBlockedError("Registered base_url is invalid.")
 
-    base_path = base.path.rstrip("/")
-    joined_path = "/".join([p for p in [base_path, *segments] if p])
-    normalized_path = "/" + joined_path if joined_path else "/"
-    # Normalize redundant slashes cleanly
-    normalized_path = posixpath.normpath(normalized_path)
+    base_segments = [seg for seg in base.path.strip("/").split("/") if seg != ""]
+    joined_path = "/".join([*base_segments, *segments])
+    normalized_path = posixpath.normpath("/" + joined_path) if joined_path else "/"
+    # Collapse leading double slash (POSIX normpath preserves exactly two leading slashes!)
+    while normalized_path.startswith("//"):
+        normalized_path = normalized_path[1:]
     if not normalized_path.startswith("/"):
         normalized_path = "/" + normalized_path
 
