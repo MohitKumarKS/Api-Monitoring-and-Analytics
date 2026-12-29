@@ -13,6 +13,7 @@ from app.models.log import Log
 from app.models.settings import Settings
 from app.services.proxy_service import forward_request
 from app.services.rate_limiter import compute_risk, maybe_create_alert
+from app.services.redis_limiter import check_rate_limit
 from app.services.ssrf import SSRFBlockedError
 
 router = APIRouter(prefix="/gateway", tags=["gateway"])
@@ -28,6 +29,76 @@ def _extract_client_ip(request: Request) -> str:
     return request.client.host if request.client else "127.0.0.1"
 
 
+def _rate_limit_response(
+    *,
+    db: Session,
+    api,
+    api_key,
+    current_user,
+    logged_path: str,
+    method: str,
+    client_ip: str,
+    decision,
+    reason: str,
+    block_threshold: float,
+    warning_threshold: float,
+    alerts_enabled: bool,
+):
+    if api_key is not None:
+        api_key.last_used_at = utcnow()
+
+    if decision.service_unavailable:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Rate limiting backend unavailable."},
+            headers={
+                "Retry-After": str(decision.retry_after_seconds),
+                "X-RateLimit-Backend": decision.backend,
+            },
+        )
+
+    db.add(
+        Log(
+            api_id=api.id,
+            api_key_id=api_key.id if api_key else None,
+            endpoint=logged_path,
+            method=method,
+            status_code=429,
+            response_time=0,
+            ip_address=client_ip,
+            region="Gateway",
+            risk_score=max(block_threshold, 70.0),
+            risk_reason=reason,
+            is_simulated=False,
+            source="gateway",
+            timestamp=utcnow(),
+        )
+    )
+    db.commit()
+    maybe_create_alert(
+        db=db,
+        risk_score=max(block_threshold, 70.0),
+        risk_reason=reason,
+        api_name=api.name,
+        ip_address=client_ip,
+        user_id=current_user.id,
+        api_id=api.id,
+        warning_threshold=warning_threshold,
+        block_threshold=block_threshold,
+        alerts_enabled=alerts_enabled,
+    )
+    return JSONResponse(
+        status_code=429,
+        content={"detail": reason},
+        headers={
+            "X-RateLimit-Limit": str(decision.limit),
+            "X-RateLimit-Remaining": "0",
+            "X-RateLimit-Backend": decision.backend,
+            "Retry-After": str(max(1, decision.retry_after_seconds)),
+        },
+    )
+
+
 @router.api_route("/{api_id}", methods=_ALLOWED_METHODS, include_in_schema=False)
 @router.api_route("/{api_id}/{path:path}", methods=_ALLOWED_METHODS, include_in_schema=True)
 async def proxy_gateway(
@@ -39,9 +110,12 @@ async def proxy_gateway(
     """
     Authenticated reverse-proxy gateway route.
 
-    Accepts either a per-API X-API-Key header or the owning user's Bearer JWT.
-    Enforces per-key RPM limits, SSRF protections, header redaction, real
-    perf_counter() latency measurement, and rule-based IP risk scoring.
+    Defense layers executed before contacting the upstream service:
+      1. Authentication (per-API X-API-Key OR owner Bearer JWT)
+      2. Per-API-key RPM limit (atomic Redis Lua script or explicit outage policy)
+      3. Per-API global RPM limit (atomic Redis Lua script or explicit outage policy)
+      4. Deterministic IP risk scoring engine (blocks at user's alert_threshold)
+      5. SSRF validation, IP pinning (HTTP), redirect denial, header redaction
     """
     caller = resolve_gateway_caller(api_id, request, db)
     api = caller.api
@@ -60,69 +134,89 @@ async def proxy_gateway(
     alerts_enabled = user_settings.alerts_enabled if user_settings else True
 
     rate_limit_headers: dict[str, str] = {}
+    window_start = utcnow() - timedelta(seconds=60)
 
-    # Enforce per-API-key RPM limit (Phase 4 upgrades this to atomic Redis)
+    # Layer 2: Per-API-key RPM limit
     if api_key is not None:
-        window_start = utcnow() - timedelta(seconds=60)
-        key_hits = (
+        key_decision = check_rate_limit(
+            key=f"rl:key:{api_key.id}",
+            limit=api_key.rate_limit_rpm,
+            window_seconds=60,
+            db_count_fn=lambda: (
+                db.query(func.count(Log.id))
+                .filter(
+                    Log.api_key_id == api_key.id,
+                    Log.timestamp >= window_start,
+                    Log.status_code != 429,
+                    Log.is_simulated.is_(False),
+                )
+                .scalar()
+                or 0
+            ),
+        )
+        if not key_decision.allowed:
+            return _rate_limit_response(
+                db=db,
+                api=api,
+                api_key=api_key,
+                current_user=current_user,
+                logged_path=logged_path,
+                method=request.method,
+                client_ip=client_ip,
+                decision=key_decision,
+                reason="API key rate limit exceeded",
+                block_threshold=block_threshold,
+                warning_threshold=warning_threshold,
+                alerts_enabled=alerts_enabled,
+            )
+        rate_limit_headers = {
+            "X-RateLimit-Limit": str(key_decision.limit),
+            "X-RateLimit-Remaining": str(key_decision.remaining),
+            "X-RateLimit-Backend": key_decision.backend,
+        }
+
+    # Layer 3: Per-API global RPM limit
+    api_rpm = api.rate_limit_rpm or config.DEFAULT_API_RATE_LIMIT_RPM
+    api_decision = check_rate_limit(
+        key=f"rl:api:{api.id}",
+        limit=api_rpm,
+        window_seconds=60,
+        db_count_fn=lambda: (
             db.query(func.count(Log.id))
             .filter(
-                Log.api_key_id == api_key.id,
+                Log.api_id == api.id,
                 Log.timestamp >= window_start,
                 Log.status_code != 429,
                 Log.is_simulated.is_(False),
+                Log.source == "gateway",
             )
             .scalar()
             or 0
+        ),
+    )
+    if not api_decision.allowed:
+        return _rate_limit_response(
+            db=db,
+            api=api,
+            api_key=api_key,
+            current_user=current_user,
+            logged_path=logged_path,
+            method=request.method,
+            client_ip=client_ip,
+            decision=api_decision,
+            reason="API rate limit exceeded",
+            block_threshold=block_threshold,
+            warning_threshold=warning_threshold,
+            alerts_enabled=alerts_enabled,
         )
-        remaining = max(0, api_key.rate_limit_rpm - key_hits)
+    if not rate_limit_headers:
         rate_limit_headers = {
-            "X-RateLimit-Limit": str(api_key.rate_limit_rpm),
-            "X-RateLimit-Remaining": str(max(0, remaining - 1)),
+            "X-RateLimit-Limit": str(api_decision.limit),
+            "X-RateLimit-Remaining": str(api_decision.remaining),
+            "X-RateLimit-Backend": api_decision.backend,
         }
-        if key_hits >= api_key.rate_limit_rpm:
-            api_key.last_used_at = utcnow()
-            db.add(
-                Log(
-                    api_id=api.id,
-                    api_key_id=api_key.id,
-                    endpoint=logged_path,
-                    method=request.method,
-                    status_code=429,
-                    response_time=0,
-                    ip_address=client_ip,
-                    region="Gateway",
-                    risk_score=max(block_threshold, 70.0),
-                    risk_reason="API key rate limit exceeded",
-                    is_simulated=False,
-                    source="gateway",
-                    timestamp=utcnow(),
-                )
-            )
-            db.commit()
-            maybe_create_alert(
-                db=db,
-                risk_score=max(block_threshold, 70.0),
-                risk_reason="API key rate limit exceeded",
-                api_name=api.name,
-                ip_address=client_ip,
-                user_id=current_user.id,
-                api_id=api.id,
-                warning_threshold=warning_threshold,
-                block_threshold=block_threshold,
-                alerts_enabled=alerts_enabled,
-            )
-            return JSONResponse(
-                status_code=429,
-                content={"detail": "API key rate limit exceeded."},
-                headers={
-                    "X-RateLimit-Limit": str(api_key.rate_limit_rpm),
-                    "X-RateLimit-Remaining": "0",
-                    "Retry-After": "60",
-                },
-            )
 
-    # Pre-flight IP risk check BEFORE contacting upstream
+    # Layer 4: Pre-flight IP risk check BEFORE contacting upstream
     pre_start = time.perf_counter()
     pre_risk, pre_reason = compute_risk(db, api.id, client_ip, status_code=200)
     if pre_risk >= block_threshold:
@@ -173,7 +267,7 @@ async def proxy_gateway(
             },
         )
 
-    # Enforce body size guard
+    # Layer 5: Enforce body size guard & forward upstream safely
     body = await request.body()
     if len(body) > config.GATEWAY_MAX_BODY_BYTES:
         raise HTTPException(status_code=413, detail="Request payload too large.")

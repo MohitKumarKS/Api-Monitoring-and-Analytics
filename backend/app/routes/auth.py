@@ -1,7 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
+from app.core.config import config
+from app.core.deps import get_current_user
 from app.database import get_db
+from app.services.redis_limiter import check_rate_limit
 from app.models.user import User
 from app.models.settings import Settings
 from app.schemas.user import (
@@ -25,7 +28,31 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(payload: LoginRequest, db: Session = Depends(get_db)):
+def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    client_ip = (
+        request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        if config.TRUST_PROXY_HEADERS and request.headers.get("x-forwarded-for")
+        else (request.client.host if request.client else "127.0.0.1")
+    )
+    decision = check_rate_limit(
+        key=f"rl:login:{client_ip}",
+        limit=config.LOGIN_RATE_LIMIT_PER_MINUTE,
+        window_seconds=60,
+        use_memory_fallback=True,
+    )
+    if decision.service_unavailable:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Rate limiting backend unavailable.",
+            headers={"Retry-After": str(decision.retry_after_seconds)},
+        )
+    if not decision.allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many login attempts. Please try again later.",
+            headers={"Retry-After": str(max(1, decision.retry_after_seconds))},
+        )
+
     user = db.query(User).filter(User.email == payload.email.lower()).first()
     if not user or not verify_password(payload.password, user.password_hash):
         raise HTTPException(

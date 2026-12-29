@@ -9,6 +9,7 @@ from app.core.config import config
 from app.database import Base, engine, SessionLocal
 from app.models import User, API, APIKey, Log, Alert, Settings, HealthCheck  # noqa: F401
 from app.routes import auth, apis, api_keys, logs, dashboard, analytics, alerts, settings, gateway
+from app.services.redis_limiter import check_redis_health
 
 logger = logging.getLogger("api_sentinel")
 
@@ -60,11 +61,17 @@ def health():
     except SQLAlchemyError:
         db_ok = False
 
-    status_label = "ok" if db_ok else "degraded"
+    redis_status = check_redis_health()
+    redis_critical = (
+        config.REDIS_FAILURE_POLICY == "fail_closed" and redis_status == "unavailable"
+    )
+    overall_ok = db_ok and not redis_critical
     payload = {
-        "status": status_label,
+        "status": "ok" if overall_ok else "degraded",
         "version": app.version,
         "environment": config.ENVIRONMENT,
         "database": db_ok,
+        "redis": redis_status,
+        "redis_failure_policy": config.REDIS_FAILURE_POLICY,
     }
-    return JSONResponse(status_code=200 if db_ok else 503, content=payload)
+    return JSONResponse(status_code=200 if overall_ok else 503, content=payload)
