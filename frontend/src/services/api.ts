@@ -51,6 +51,7 @@ export const createAPI = (data: {
   description?: string;
   health_check_path?: string;
   timeout_seconds?: number;
+  rate_limit_rpm?: number;
 }) => api.post('/apis', data);
 export const updateAPI = (
   id: number,
@@ -60,6 +61,7 @@ export const updateAPI = (
     description?: string;
     health_check_path?: string;
     timeout_seconds?: number;
+    rate_limit_rpm?: number;
   }
 ) => api.put(`/apis/${id}`, data);
 export const deleteAPI = (id: number) => api.delete(`/apis/${id}`);

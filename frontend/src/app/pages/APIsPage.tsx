@@ -20,6 +20,7 @@ interface APIItem {
   description?: string;
   health_check_path: string;
   timeout_seconds: number;
+  rate_limit_rpm: number;
   total_requests: number;
   created_at: string;
 }
@@ -58,6 +59,7 @@ export function APIsPage() {
     description: '',
     health_check_path: '/health',
     timeout_seconds: 10,
+    rate_limit_rpm: 120,
   });
   const [formError, setFormError] = useState('');
 
@@ -84,7 +86,7 @@ export function APIsPage() {
   );
 
   const openAdd = () => {
-    setForm({ name: '', base_url: '', description: '', health_check_path: '/health', timeout_seconds: 10 });
+    setForm({ name: '', base_url: '', description: '', health_check_path: '/health', timeout_seconds: 10, rate_limit_rpm: 120 });
     setFormError('');
     setIsAddOpen(true);
   };
@@ -96,6 +98,7 @@ export function APIsPage() {
       description: api.description || '',
       health_check_path: api.health_check_path || '/health',
       timeout_seconds: api.timeout_seconds || 10,
+      rate_limit_rpm: api.rate_limit_rpm || 120,
     });
     setFormError('');
     setEditingApi(api);
@@ -148,6 +151,7 @@ export function APIsPage() {
       await createAPI({
         ...form,
         timeout_seconds: Number(form.timeout_seconds) || 10,
+        rate_limit_rpm: Number(form.rate_limit_rpm) || 120,
       });
       setIsAddOpen(false);
       await fetchAPIs();
@@ -174,6 +178,7 @@ export function APIsPage() {
       await updateAPI(editingApi.id, {
         ...form,
         timeout_seconds: Number(form.timeout_seconds) || 10,
+        rate_limit_rpm: Number(form.rate_limit_rpm) || 120,
       });
       setEditingApi(null);
       await fetchAPIs();
@@ -245,9 +250,9 @@ export function APIsPage() {
                   className="bg-[#0F172A] border-white/10 text-[#E2E8F0] mt-2"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <Label htmlFor="healthPath" className="text-[#E2E8F0]">Health Check Path</Label>
+                  <Label htmlFor="healthPath" className="text-[#E2E8F0]">Health Path</Label>
                   <Input
                     id="healthPath"
                     placeholder="/health"
@@ -266,6 +271,18 @@ export function APIsPage() {
                     step={0.5}
                     value={form.timeout_seconds}
                     onChange={(e) => setForm((f) => ({ ...f, timeout_seconds: Number(e.target.value) }))}
+                    className="bg-[#0F172A] border-white/10 text-[#E2E8F0] mt-2"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="rateLimitRpm" className="text-[#E2E8F0]">Limit (RPM)</Label>
+                  <Input
+                    id="rateLimitRpm"
+                    type="number"
+                    min={1}
+                    max={100000}
+                    value={form.rate_limit_rpm}
+                    onChange={(e) => setForm((f) => ({ ...f, rate_limit_rpm: Number(e.target.value) }))}
                     className="bg-[#0F172A] border-white/10 text-[#E2E8F0] mt-2"
                   />
                 </div>
@@ -442,9 +459,9 @@ export function APIsPage() {
                 className="bg-[#0F172A] border-white/10 text-[#E2E8F0] mt-2"
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-3">
               <div>
-                <Label htmlFor="editHealthPath" className="text-[#E2E8F0]">Health Check Path</Label>
+                <Label htmlFor="editHealthPath" className="text-[#E2E8F0]">Health Path</Label>
                 <Input
                   id="editHealthPath"
                   value={form.health_check_path}
@@ -462,6 +479,18 @@ export function APIsPage() {
                   step={0.5}
                   value={form.timeout_seconds}
                   onChange={(e) => setForm((f) => ({ ...f, timeout_seconds: Number(e.target.value) }))}
+                  className="bg-[#0F172A] border-white/10 text-[#E2E8F0] mt-2"
+                />
+              </div>
+              <div>
+                <Label htmlFor="editRateLimitRpm" className="text-[#E2E8F0]">Limit (RPM)</Label>
+                <Input
+                  id="editRateLimitRpm"
+                  type="number"
+                  min={1}
+                  max={100000}
+                  value={form.rate_limit_rpm}
+                  onChange={(e) => setForm((f) => ({ ...f, rate_limit_rpm: Number(e.target.value) }))}
                   className="bg-[#0F172A] border-white/10 text-[#E2E8F0] mt-2"
                 />
               </div>
@@ -505,7 +534,7 @@ export function APIsPage() {
                   <span className="text-[#94A3B8] text-xs block">Gateway Proxy URL</span>
                   <code className="text-[#6366F1] text-xs break-all">{getGatewayUrl(viewingApi.id)}</code>
                 </div>
-                <div className="grid grid-cols-2 gap-3 pt-1">
+                <div className="grid grid-cols-3 gap-3 pt-1">
                   <div>
                     <span className="text-[#94A3B8] text-xs block">Health Path</span>
                     <span className="text-[#E2E8F0] font-mono">{viewingApi.health_check_path}</span>
@@ -513,6 +542,10 @@ export function APIsPage() {
                   <div>
                     <span className="text-[#94A3B8] text-xs block">Timeout</span>
                     <span className="text-[#E2E8F0]">{viewingApi.timeout_seconds}s</span>
+                  </div>
+                  <div>
+                    <span className="text-[#94A3B8] text-xs block">API Limit</span>
+                    <span className="text-[#E2E8F0]">{viewingApi.rate_limit_rpm} RPM</span>
                   </div>
                 </div>
               </div>
