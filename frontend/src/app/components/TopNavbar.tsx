@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Search, Bell, User, ShieldAlert, ShieldCheck, ShieldX } from 'lucide-react';
 import { getDashboard } from '../../services/api';
 
@@ -23,57 +24,79 @@ const THREAT_CONFIG: Record<ThreatLevel, { label: string; icon: React.ReactNode;
 };
 
 export function TopNavbar() {
+  const navigate = useNavigate();
   const [userName, setUserName] = useState('User');
   const [threatLevel, setThreatLevel] = useState<ThreatLevel>('LOW');
   const [avgRisk, setAvgRisk] = useState(0);
+  const [activeAlerts, setActiveAlerts] = useState(0);
+  const [searchTerm, setSearchTerm] = useState('');
 
   useEffect(() => {
     try {
       const stored = localStorage.getItem('user');
       if (stored) setUserName(JSON.parse(stored).name || 'User');
-    } catch {}
+    } catch {
+      // ignore malformed localStorage
+    }
 
-    // Poll threat level every 30s
-    const fetchThreat = () => {
+    const fetchStatus = () => {
       getDashboard()
         .then((res) => {
           setThreatLevel((res.data.threat_level as ThreatLevel) || 'LOW');
           setAvgRisk(res.data.avg_risk_score || 0);
+          setActiveAlerts(res.data.active_alerts || 0);
         })
-        .catch(() => {});
+        .catch(() => {
+          // handled silently in navbar indicator
+        });
     };
 
-    fetchThreat();
-    const interval = setInterval(fetchThreat, 30000);
+    fetchStatus();
+    const interval = setInterval(fetchStatus, 30000);
     return () => clearInterval(interval);
   }, []);
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = searchTerm.trim();
+    navigate(q ? `/logs?search=${encodeURIComponent(q)}` : '/logs');
+  };
 
   const threat = THREAT_CONFIG[threatLevel];
 
   return (
     <div className="h-16 bg-[#1E293B]/80 backdrop-blur-lg border-b border-white/10 flex items-center justify-between px-6 sticky top-0 z-10">
-      <div className="flex-1 max-w-xl">
+      <form onSubmit={handleSearchSubmit} className="flex-1 max-w-xl">
         <div className="relative">
           <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-[#94A3B8]" />
           <input
             type="text"
-            placeholder="Search endpoints, logs, APIs..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search logs by endpoint or IP (Enter)..."
             className="w-full pl-10 pr-4 py-2 bg-[#0F172A] border border-white/10 rounded-lg text-[#E2E8F0] placeholder-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#6366F1] focus:border-transparent transition-all"
           />
         </div>
-      </div>
+      </form>
 
       <div className="flex items-center gap-4">
-        {/* Live Threat Indicator */}
         <div className={`flex items-center gap-2 px-3 py-1.5 border rounded-full transition-all ${threat.classes}`}>
           {threat.icon}
           <span className="text-sm font-medium">{threat.label}</span>
           <span className="text-xs opacity-70">· Risk {avgRisk.toFixed(0)}</span>
         </div>
 
-        <button className="relative p-2 hover:bg-white/5 rounded-lg transition-all">
+        <button
+          onClick={() => navigate('/alerts')}
+          title={activeAlerts > 0 ? `${activeAlerts} active alert(s)` : 'No active alerts'}
+          className="relative p-2 hover:bg-white/5 rounded-lg transition-all"
+        >
           <Bell className="w-5 h-5 text-[#94A3B8]" />
-          <span className="absolute top-1 right-1 w-2 h-2 bg-[#EF4444] rounded-full ring-2 ring-[#1E293B]" />
+          {activeAlerts > 0 && (
+            <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 bg-[#EF4444] text-white text-[10px] font-semibold rounded-full flex items-center justify-center">
+              {activeAlerts > 99 ? '99+' : activeAlerts}
+            </span>
+          )}
         </button>
 
         <div className="flex items-center gap-3 pl-4 border-l border-white/10">

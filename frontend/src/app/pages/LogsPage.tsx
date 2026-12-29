@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Filter, Search, Download, Zap, Shield, Loader2, CheckCircle, XCircle, AlertTriangle } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { Search, Download, Zap, Shield, Loader2, CheckCircle, XCircle, AlertTriangle, AlertCircle } from 'lucide-react';
 import { StatusBadge } from '../components/StatusBadge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { getLogs, exportLogsUrl, getProtectedApiDemo } from '../../services/api';
@@ -8,6 +9,7 @@ interface LogItem {
   id: number; timestamp: string; endpoint: string; method: string;
   status_code: number; response_time: number; region: string;
   ip_address: string; risk_score: number; risk_reason: string;
+  is_simulated?: boolean;
 }
 
 interface DemoResult {
@@ -15,37 +17,55 @@ interface DemoResult {
   message: string;
   risk_score: number;
   risk_reason: string;
+  response_time_ms?: number;
   tip: string;
 }
 
 export function LogsPage() {
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchParams] = useSearchParams();
+  const initialSearch = searchParams.get('search') || '';
+  const apiIdParam = searchParams.get('api_id');
+  const apiIdFilter = apiIdParam ? Number(apiIdParam) : undefined;
+
+  const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [methodFilter, setMethodFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [logs, setLogs] = useState<LogItem[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [exporting, setExporting] = useState(false);
   const [demoResult, setDemoResult] = useState<DemoResult | null>(null);
+  const [demoError, setDemoError] = useState('');
   const [demoLoading, setDemoLoading] = useState(false);
   const PAGE_SIZE = 20;
 
+  useEffect(() => {
+    setSearchQuery(searchParams.get('search') || '');
+    setPage(1);
+  }, [searchParams]);
+
   const fetchLogs = useCallback(async () => {
     setLoading(true);
+    setError('');
     try {
       const res = await getLogs({
         search: searchQuery || undefined,
         method: methodFilter !== 'all' ? methodFilter : undefined,
         status_group: statusFilter !== 'all' ? statusFilter : undefined,
+        api_id: Number.isFinite(apiIdFilter) ? apiIdFilter : undefined,
         page,
         page_size: PAGE_SIZE,
       });
       setLogs(res.data.logs);
       setTotal(res.data.total);
-    } catch {}
-    finally { setLoading(false); }
-  }, [searchQuery, methodFilter, statusFilter, page]);
+    } catch {
+      setError('Failed to load logs. Please verify the backend is running.');
+    } finally {
+      setLoading(false);
+    }
+  }, [searchQuery, methodFilter, statusFilter, apiIdFilter, page]);
 
   useEffect(() => {
     const t = setTimeout(fetchLogs, 300);
@@ -54,44 +74,56 @@ export function LogsPage() {
 
   const handleExport = async () => {
     setExporting(true);
+    setError('');
     try {
       const { url, token } = exportLogsUrl({
         search: searchQuery || undefined,
         method: methodFilter !== 'all' ? methodFilter : undefined,
         status_group: statusFilter !== 'all' ? statusFilter : undefined,
+        api_id: Number.isFinite(apiIdFilter) ? apiIdFilter : undefined,
       });
       const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) {
+        throw new Error(`Export failed with status ${res.status}`);
+      }
       const blob = await res.blob();
       const link = document.createElement('a');
       link.href = URL.createObjectURL(blob);
       link.download = 'api_logs.csv';
       link.click();
       URL.revokeObjectURL(link.href);
-    } catch { alert('Export failed.'); }
-    finally { setExporting(false); }
+    } catch {
+      setError('CSV export failed. Please try again.');
+    } finally {
+      setExporting(false);
+    }
   };
 
   const handleProtectedDemo = async () => {
     setDemoLoading(true);
     setDemoResult(null);
+    setDemoError('');
     try {
       const res = await getProtectedApiDemo();
       setDemoResult(res.data);
     } catch (err: any) {
-      // 429 comes as an error response
-      if (err.response?.data) setDemoResult(err.response.data);
+      if (err.response?.status === 429 && err.response?.data) {
+        setDemoResult(err.response.data);
+      } else {
+        setDemoError(err.response?.data?.detail || 'Protected endpoint request failed.');
+      }
     } finally {
       setDemoLoading(false);
-      fetchLogs(); // refresh logs to show the new entry
+      fetchLogs();
     }
   };
 
   const totalPages = Math.ceil(total / PAGE_SIZE);
 
   const getRiskRowClass = (score: number) => {
-    if (score >= 70) return 'border-b border-white/5 bg-[#EF4444]/5 hover:bg-[#EF4444]/10 transition-colors cursor-pointer';
-    if (score >= 30) return 'border-b border-white/5 bg-[#F59E0B]/5 hover:bg-[#F59E0B]/10 transition-colors cursor-pointer';
-    return 'border-b border-white/5 hover:bg-white/5 transition-colors cursor-pointer';
+    if (score >= 70) return 'border-b border-white/5 bg-[#EF4444]/5 hover:bg-[#EF4444]/10 transition-colors';
+    if (score >= 30) return 'border-b border-white/5 bg-[#F59E0B]/5 hover:bg-[#F59E0B]/10 transition-colors';
+    return 'border-b border-white/5 hover:bg-white/5 transition-colors';
   };
 
   const getRiskColor = (score: number) => {
@@ -115,6 +147,9 @@ export function LogsPage() {
           <p className="text-sm text-[#94A3B8] mt-1">
             Risk Score: <span className={getRiskColor(demoResult.risk_score)}>{demoResult.risk_score.toFixed(0)}/100</span>
             {' · '}Reason: <span className="text-[#E2E8F0]">{demoResult.risk_reason}</span>
+            {demoResult.response_time_ms !== undefined && (
+              <>{' · '}Latency: <span className="text-[#E2E8F0]">{demoResult.response_time_ms}ms</span></>
+            )}
           </p>
           <p className="text-xs text-[#94A3B8] mt-1 italic">{demoResult.tip}</p>
         </div>
@@ -124,23 +159,29 @@ export function LogsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-semibold text-[#E2E8F0] mb-2">Request Logs</h1>
-          <p className="text-[#94A3B8]">View and analyze all API request logs</p>
+          <p className="text-[#94A3B8]">
+            View and export recorded API logs{apiIdFilter ? ` (filtered to API #${apiIdFilter})` : ''}
+          </p>
         </div>
-        <div className="flex items-center gap-3">
-          <button
-            onClick={handleExport}
-            disabled={exporting}
-            className="flex items-center gap-2 px-4 py-2 bg-[#1E293B] border border-white/10 text-[#E2E8F0] rounded-lg hover:bg-white/5 transition-all disabled:opacity-60"
-          >
-            {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-            {exporting ? 'Exporting...' : 'Export CSV'}
-          </button>
-        </div>
+        <button
+          onClick={handleExport}
+          disabled={exporting}
+          className="flex items-center gap-2 px-4 py-2 bg-[#1E293B] border border-white/10 text-[#E2E8F0] rounded-lg hover:bg-white/5 transition-all disabled:opacity-60"
+        >
+          {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+          {exporting ? 'Exporting...' : 'Export CSV'}
+        </button>
       </div>
+
+      {error && (
+        <div className="flex items-center gap-2 p-3 bg-[#EF4444]/10 border border-[#EF4444]/30 rounded-lg text-[#EF4444] text-sm">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          {error}
+        </div>
+      )}
 
       {/* Rate Limiter Demo Panel */}
       <div className="bg-[#1E293B] rounded-xl p-6 border border-white/10 backdrop-blur-lg">
@@ -148,11 +189,12 @@ export function LogsPage() {
           <Shield className="w-5 h-5 text-[#6366F1]" />
           <h2 className="text-lg font-semibold text-[#E2E8F0]">Smart Rate Limiter Demo</h2>
           <span className="text-xs text-[#94A3B8] bg-[#6366F1]/10 border border-[#6366F1]/30 px-2 py-0.5 rounded-full">
-            Live Middleware
+            Route-Level Limiter (Demo)
           </span>
         </div>
         <p className="text-sm text-[#94A3B8] mb-4">
-          Hit the protected endpoint repeatedly to see the rate limiter escalate: <span className="text-[#22C55E]">Allowed</span> → <span className="text-[#F59E0B]">Warning</span> → <span className="text-[#EF4444]">Blocked</span>
+          Hit the protected endpoint repeatedly to see the risk engine escalate: <span className="text-[#22C55E]">Allowed</span> → <span className="text-[#F59E0B]">Warning</span> → <span className="text-[#EF4444]">Blocked</span>.
+          Latency is measured with <code className="text-[#E2E8F0]">perf_counter()</code>.
         </p>
         <div className="flex items-center gap-4">
           <button
@@ -163,8 +205,14 @@ export function LogsPage() {
             {demoLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />}
             {demoLoading ? 'Checking...' : 'Hit Protected API'}
           </button>
-          <span className="text-xs text-[#94A3B8]">GET /logs/protected-api · goes through real rate limiter</span>
+          <span className="text-xs text-[#94A3B8]">GET /logs/protected-api</span>
         </div>
+        {demoError && (
+          <div className="mt-4 flex items-center gap-2 p-3 bg-[#EF4444]/10 border border-[#EF4444]/30 rounded-lg text-[#EF4444] text-sm">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            {demoError}
+          </div>
+        )}
         {demoResult && <div className="mt-4">{getDemoStatusUI()}</div>}
       </div>
 
@@ -200,19 +248,16 @@ export function LogsPage() {
             <SelectContent className="bg-[#1E293B] border-white/10">
               <SelectItem value="all">All Status</SelectItem>
               <SelectItem value="2xx">2xx Success</SelectItem>
+              <SelectItem value="3xx">3xx Redirect</SelectItem>
               <SelectItem value="4xx">4xx Errors</SelectItem>
               <SelectItem value="5xx">5xx Errors</SelectItem>
             </SelectContent>
           </Select>
-          <button className="p-3 bg-[#0F172A] border border-white/10 rounded-lg hover:bg-white/5 transition-all">
-            <Filter className="w-5 h-5 text-[#94A3B8]" />
-          </button>
         </div>
       </div>
 
       {/* Logs Table */}
       <div className="bg-[#1E293B] rounded-xl p-6 border border-white/10 backdrop-blur-lg">
-        {/* Legend */}
         <div className="flex items-center gap-4 mb-4 text-xs text-[#94A3B8]">
           <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-[#EF4444]/20 inline-block" /> High Risk (≥70)</span>
           <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-[#F59E0B]/20 inline-block" /> Medium Risk (30–69)</span>
@@ -249,7 +294,12 @@ export function LogsPage() {
                     logs.map((log) => (
                       <tr key={log.id} className={getRiskRowClass(log.risk_score)}>
                         <td className="py-3 px-4 text-sm text-[#E2E8F0]">{new Date(log.timestamp).toLocaleString()}</td>
-                        <td className="py-3 px-4 text-sm text-[#E2E8F0] font-mono">{log.endpoint}</td>
+                        <td className="py-3 px-4 text-sm text-[#E2E8F0] font-mono">
+                          {log.endpoint}
+                          {log.is_simulated && (
+                            <span className="ml-2 px-1.5 py-0.5 text-[10px] rounded bg-[#F59E0B]/20 text-[#F59E0B]">DEMO</span>
+                          )}
+                        </td>
                         <td className="py-3 px-4">
                           <span className={`px-2 py-1 rounded text-xs font-medium ${
                             log.method === 'GET' ? 'bg-[#22C55E]/10 text-[#22C55E]' :
@@ -276,13 +326,19 @@ export function LogsPage() {
             <div className="flex items-center justify-between mt-6 pt-6 border-t border-white/10">
               <p className="text-sm text-[#94A3B8]">Showing {logs.length} of {total} logs</p>
               <div className="flex gap-2">
-                <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}
-                  className="px-4 py-2 bg-[#0F172A] border border-white/10 rounded-lg text-[#E2E8F0] hover:bg-white/5 transition-all disabled:opacity-40">
+                <button
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={page === 1}
+                  className="px-4 py-2 bg-[#0F172A] border border-white/10 rounded-lg text-[#E2E8F0] hover:bg-white/5 transition-all disabled:opacity-40"
+                >
                   Previous
                 </button>
                 <span className="px-4 py-2 text-[#94A3B8] text-sm">Page {page} of {totalPages || 1}</span>
-                <button onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page >= totalPages}
-                  className="px-4 py-2 bg-[#6366F1] text-white rounded-lg hover:bg-[#5558E3] transition-all disabled:opacity-40">
+                <button
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={page >= totalPages}
+                  className="px-4 py-2 bg-[#6366F1] text-white rounded-lg hover:bg-[#5558E3] transition-all disabled:opacity-40"
+                >
                   Next
                 </button>
               </div>

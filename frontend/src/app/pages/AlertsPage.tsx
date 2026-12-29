@@ -1,9 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, AlertTriangle, CheckCircle, Info, Clock, Loader2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Bell, AlertTriangle, CheckCircle, Info, Clock, Loader2, AlertCircle } from 'lucide-react';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../components/ui/dialog';
 import { getAlerts, resolveAlert } from '../../services/api';
 
 interface AlertItem {
   id: number;
+  user_id: number;
+  api_id?: number | null;
+  ip_address?: string | null;
   type: string;
   title: string;
   message: string;
@@ -20,30 +25,38 @@ interface AlertStats {
 }
 
 export function AlertsPage() {
+  const navigate = useNavigate();
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [stats, setStats] = useState<AlertStats>({ critical: 0, warnings: 0, resolved: 0, info: 0 });
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [selectedAlert, setSelectedAlert] = useState<AlertItem | null>(null);
 
   const fetchAlerts = async () => {
+    setError('');
     try {
       const res = await getAlerts();
       setAlerts(res.data.alerts);
       setStats(res.data.stats);
     } catch {
-      // handled by interceptor
+      setError('Failed to load alerts. Please verify the backend is running.');
     } finally {
       setLoading(false);
     }
   };
 
-  useEffect(() => { fetchAlerts(); }, []);
+  useEffect(() => {
+    fetchAlerts();
+  }, []);
 
   const handleResolve = async (id: number) => {
+    setError('');
     try {
       await resolveAlert(id);
-      fetchAlerts();
+      if (selectedAlert?.id === id) setSelectedAlert(null);
+      await fetchAlerts();
     } catch {
-      alert('Failed to resolve alert.');
+      setError('Failed to resolve alert.');
     }
   };
 
@@ -67,7 +80,7 @@ export function AlertsPage() {
 
   const formatTime = (ts: string) => {
     const diff = Date.now() - new Date(ts).getTime();
-    const mins = Math.floor(diff / 60000);
+    const mins = Math.max(0, Math.floor(diff / 60000));
     if (mins < 60) return `${mins} minute${mins !== 1 ? 's' : ''} ago`;
     const hrs = Math.floor(mins / 60);
     if (hrs < 24) return `${hrs} hour${hrs !== 1 ? 's' : ''} ago`;
@@ -79,13 +92,23 @@ export function AlertsPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-semibold text-[#E2E8F0] mb-2">Alerts</h1>
-          <p className="text-[#94A3B8]">Monitor and manage system alerts</p>
+          <p className="text-[#94A3B8]">Monitor and manage your account alerts</p>
         </div>
-        <button className="flex items-center gap-2 px-4 py-2 bg-[#6366F1] text-white rounded-lg hover:bg-[#5558E3] transition-all shadow-lg shadow-[#6366F1]/30">
+        <button
+          onClick={() => navigate('/settings')}
+          className="flex items-center gap-2 px-4 py-2 bg-[#6366F1] text-white rounded-lg hover:bg-[#5558E3] transition-all shadow-lg shadow-[#6366F1]/30"
+        >
           <Bell className="w-5 h-5" />
           Configure Alerts
         </button>
       </div>
+
+      {error && (
+        <div className="flex items-center gap-2 p-3 bg-[#EF4444]/10 border border-[#EF4444]/30 rounded-lg text-[#EF4444] text-sm">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          {error}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
         <div className="bg-[#1E293B] rounded-xl p-6 border border-white/10">
@@ -151,18 +174,20 @@ export function AlertsPage() {
                     </div>
                     <p className="text-[#94A3B8] mb-4">{alert.message}</p>
                     <div className="flex gap-3">
-                      <button className="px-4 py-2 bg-[#6366F1] text-white rounded-lg hover:bg-[#5558E3] transition-all text-sm">
+                      <button
+                        onClick={() => setSelectedAlert(alert)}
+                        className="px-4 py-2 bg-[#6366F1] text-white rounded-lg hover:bg-[#5558E3] transition-all text-sm"
+                      >
                         View Details
                       </button>
-                      {alert.status !== 'resolved' && (
+                      {alert.status !== 'resolved' ? (
                         <button
                           onClick={() => handleResolve(alert.id)}
                           className="px-4 py-2 bg-white/5 text-[#E2E8F0] border border-white/10 rounded-lg hover:bg-white/10 transition-all text-sm"
                         >
                           Mark as Resolved
                         </button>
-                      )}
-                      {alert.status === 'resolved' && (
+                      ) : (
                         <span className="px-4 py-2 text-[#22C55E] text-sm flex items-center gap-1">
                           <CheckCircle className="w-4 h-4" /> Resolved
                         </span>
@@ -175,6 +200,53 @@ export function AlertsPage() {
           )}
         </div>
       )}
+
+      <Dialog open={!!selectedAlert} onOpenChange={(open) => { if (!open) setSelectedAlert(null); }}>
+        <DialogContent className="bg-[#1E293B] border-white/10">
+          <DialogHeader>
+            <DialogTitle className="text-[#E2E8F0]">{selectedAlert?.title}</DialogTitle>
+          </DialogHeader>
+          {selectedAlert && (
+            <div className="space-y-3 text-sm mt-2">
+              <p className="text-[#E2E8F0]">{selectedAlert.message}</p>
+              <div className="grid grid-cols-2 gap-3 p-4 bg-[#0F172A] rounded-lg border border-white/10">
+                <div>
+                  <span className="text-[#94A3B8] block text-xs">Alert ID</span>
+                  <span className="text-[#E2E8F0] font-mono">#{selectedAlert.id}</span>
+                </div>
+                <div>
+                  <span className="text-[#94A3B8] block text-xs">Status</span>
+                  <span className="text-[#E2E8F0] capitalize">{selectedAlert.status}</span>
+                </div>
+                <div>
+                  <span className="text-[#94A3B8] block text-xs">Severity</span>
+                  <span className="text-[#E2E8F0] capitalize">{selectedAlert.severity}</span>
+                </div>
+                <div>
+                  <span className="text-[#94A3B8] block text-xs">Source IP</span>
+                  <span className="text-[#E2E8F0] font-mono">{selectedAlert.ip_address || '—'}</span>
+                </div>
+                <div>
+                  <span className="text-[#94A3B8] block text-xs">API ID</span>
+                  <span className="text-[#E2E8F0] font-mono">{selectedAlert.api_id ?? '—'}</span>
+                </div>
+                <div>
+                  <span className="text-[#94A3B8] block text-xs">Created At</span>
+                  <span className="text-[#E2E8F0]">{new Date(selectedAlert.created_at).toLocaleString()}</span>
+                </div>
+              </div>
+              {selectedAlert.status !== 'resolved' && (
+                <button
+                  onClick={() => handleResolve(selectedAlert.id)}
+                  className="w-full py-2 bg-[#22C55E] text-[#0F172A] font-semibold rounded-lg hover:bg-[#16A34A] transition-all"
+                >
+                  Mark as Resolved
+                </button>
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

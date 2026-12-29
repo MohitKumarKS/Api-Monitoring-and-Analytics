@@ -1,32 +1,49 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Activity, Lock, Mail, AlertCircle } from 'lucide-react';
+import { Activity, Lock, Mail, User, AlertCircle } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
-import { login } from '../../services/api';
+import { login, register } from '../../services/api';
 
 export function LoginPage() {
   const navigate = useNavigate();
-  const [email, setEmail] = useState('demo@apimonitor.com');
-  const [password, setPassword] = useState('demo1234');
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleLogin = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setLoading(true);
     try {
-      const res = await login(email, password);
+      const res =
+        mode === 'login'
+          ? await login(email, password)
+          : await register(name, email, password);
       localStorage.setItem('access_token', res.data.access_token);
       localStorage.setItem('user', JSON.stringify(res.data.user));
       navigate('/dashboard');
-    } catch {
-      setError('Invalid email or password. Try demo@apimonitor.com / demo1234');
+    } catch (err: any) {
+      const detail = err.response?.data?.detail;
+      setError(
+        typeof detail === 'string'
+          ? detail
+          : mode === 'login'
+          ? 'Invalid email or password.'
+          : 'Registration failed. Password must be at least 8 characters.'
+      );
     } finally {
       setLoading(false);
     }
+  };
+
+  const toggleMode = () => {
+    setMode((m) => (m === 'login' ? 'register' : 'login'));
+    setError('');
   };
 
   return (
@@ -43,8 +60,10 @@ export function LoginPage() {
               <Activity className="w-8 h-8 text-white" />
             </div>
           </div>
-          <h1 className="text-3xl font-semibold text-[#E2E8F0] mb-2">API Monitor</h1>
-          <p className="text-[#94A3B8]">Sign in to your account</p>
+          <h1 className="text-3xl font-semibold text-[#E2E8F0] mb-2">API Sentinel</h1>
+          <p className="text-[#94A3B8]">
+            {mode === 'login' ? 'Sign in to your account' : 'Create a new account'}
+          </p>
         </div>
 
         <div className="bg-[#1E293B]/80 backdrop-blur-lg rounded-2xl p-8 border border-white/10 shadow-2xl">
@@ -55,7 +74,25 @@ export function LoginPage() {
             </div>
           )}
 
-          <form onSubmit={handleLogin} className="space-y-6">
+          <form onSubmit={handleSubmit} className="space-y-5">
+            {mode === 'register' && (
+              <div>
+                <Label htmlFor="name" className="text-[#E2E8F0] flex items-center gap-2">
+                  <User className="w-4 h-4" />
+                  Full Name
+                </Label>
+                <Input
+                  id="name"
+                  type="text"
+                  placeholder="Jane Doe"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="bg-[#0F172A] border-white/10 text-[#E2E8F0] mt-2 h-12"
+                  required
+                />
+              </div>
+            )}
+
             <div>
               <Label htmlFor="email" className="text-[#E2E8F0] flex items-center gap-2">
                 <Mail className="w-4 h-4" />
@@ -64,7 +101,7 @@ export function LoginPage() {
               <Input
                 id="email"
                 type="email"
-                placeholder="demo@apimonitor.com"
+                placeholder="you@example.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="bg-[#0F172A] border-white/10 text-[#E2E8F0] mt-2 h-12"
@@ -80,22 +117,13 @@ export function LoginPage() {
               <Input
                 id="password"
                 type="password"
-                placeholder="••••••••"
+                placeholder={mode === 'register' ? 'Minimum 8 characters' : '••••••••'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+                minLength={mode === 'register' ? 8 : undefined}
                 className="bg-[#0F172A] border-white/10 text-[#E2E8F0] mt-2 h-12"
                 required
               />
-            </div>
-
-            <div className="flex items-center justify-between">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" className="w-4 h-4 rounded border-white/10 bg-[#0F172A]" />
-                <span className="text-sm text-[#94A3B8]">Remember me</span>
-              </label>
-              <a href="#" className="text-sm text-[#6366F1] hover:text-[#5558E3]">
-                Forgot password?
-              </a>
             </div>
 
             <Button
@@ -103,20 +131,30 @@ export function LoginPage() {
               disabled={loading}
               className="w-full h-12 bg-gradient-to-r from-[#6366F1] to-[#8B5CF6] hover:from-[#5558E3] hover:to-[#7C3AED] text-white shadow-lg shadow-[#6366F1]/30 disabled:opacity-60"
             >
-              {loading ? 'Signing in...' : 'Sign In'}
+              {loading
+                ? mode === 'login'
+                  ? 'Signing in...'
+                  : 'Creating account...'
+                : mode === 'login'
+                ? 'Sign In'
+                : 'Create Account'}
             </Button>
           </form>
 
           <p className="text-center text-sm text-[#94A3B8] mt-6">
-            Don't have an account?{' '}
-            <a href="#" className="text-[#6366F1] hover:text-[#5558E3]">
-              Sign up for free
-            </a>
+            {mode === 'login' ? "Don't have an account? " : 'Already have an account? '}
+            <button
+              type="button"
+              onClick={toggleMode}
+              className="text-[#6366F1] hover:text-[#5558E3] font-medium"
+            >
+              {mode === 'login' ? 'Create an account' : 'Sign in'}
+            </button>
           </p>
         </div>
 
         <p className="text-center text-sm text-[#94A3B8] mt-8">
-          © 2026 API Monitor. All rights reserved.
+          API Sentinel · API Gateway & Observability Platform
         </p>
       </div>
     </div>

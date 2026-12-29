@@ -16,9 +16,20 @@ interface DashboardData {
   error_rate: number;
   avg_response_time: number;
   active_apis: number;
+  active_alerts: number;
   threat_level: string;
   avg_risk_score: number;
-  sparklines: { total_requests: number[]; error_rate: number[]; response_time: number[]; active_apis: number[] };
+  changes: {
+    total_requests: number | null;
+    error_rate: number | null;
+    avg_response_time: number | null;
+  };
+  sparklines: {
+    total_requests: number[];
+    error_rate: number[];
+    response_time: number[];
+    active_apis: number[];
+  };
   traffic_chart: { time: string; requests: number }[];
   status_distribution: { name: string; value: number; color: string }[];
   top_endpoints: { endpoint: string; requests: number }[];
@@ -27,7 +38,8 @@ interface DashboardData {
 
 interface RecentLog {
   id: number; timestamp: string; endpoint: string; method: string;
-  status_code: number; response_time: number; region: string; risk_score: number; risk_reason: string;
+  status_code: number; response_time: number; region: string;
+  risk_score: number; risk_reason: string; is_simulated?: boolean;
 }
 
 export function Dashboard() {
@@ -35,10 +47,12 @@ export function Dashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [recentLogs, setRecentLogs] = useState<RecentLog[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [simulating, setSimulating] = useState(false);
   const [simMsg, setSimMsg] = useState('');
 
   const fetchAll = useCallback(async () => {
+    setError('');
     try {
       const [dashRes, logsRes] = await Promise.all([
         getDashboard(),
@@ -47,26 +61,28 @@ export function Dashboard() {
       setData(dashRes.data);
       setRecentLogs(logsRes.data.logs || []);
     } catch {
-      // interceptor handles 401
+      setError('Failed to load dashboard metrics. Please verify the backend is running.');
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useEffect(() => { fetchAll(); }, [fetchAll]);
+  useEffect(() => {
+    fetchAll();
+  }, [fetchAll]);
 
   const handleSimulate = async () => {
     setSimulating(true);
     setSimMsg('');
     try {
       const res = await simulateTraffic();
-      setSimMsg(`✅ ${res.data.count} logs generated`);
+      setSimMsg(res.data.count > 0 ? `${res.data.count} demo logs generated` : res.data.message);
       await fetchAll();
     } catch {
-      setSimMsg('❌ Simulation failed');
+      setSimMsg('Simulation failed');
     } finally {
       setSimulating(false);
-      setTimeout(() => setSimMsg(''), 3000);
+      setTimeout(() => setSimMsg(''), 4000);
     }
   };
 
@@ -75,6 +91,15 @@ export function Dashboard() {
       <div className="flex items-center justify-center h-64">
         <Loader2 className="w-6 h-6 animate-spin text-[#6366F1] mr-2" />
         <span className="text-[#94A3B8] text-lg">Loading dashboard...</span>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="flex items-center gap-2 p-4 bg-[#EF4444]/10 border border-[#EF4444]/30 rounded-xl text-[#EF4444]">
+        <AlertCircle className="w-5 h-5 shrink-0" />
+        <span>{error}</span>
       </div>
     );
   }
@@ -107,11 +132,10 @@ export function Dashboard() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-semibold text-[#E2E8F0] mb-2">Dashboard</h1>
-          <p className="text-[#94A3B8]">Monitor your API performance in real-time</p>
+          <p className="text-[#94A3B8]">API performance and traffic security overview (24h deltas)</p>
         </div>
         <div className="flex items-center gap-3">
           {simMsg && <span className="text-sm text-[#94A3B8]">{simMsg}</span>}
@@ -120,29 +144,51 @@ export function Dashboard() {
             disabled={simulating}
             className="flex items-center gap-2 px-4 py-2 bg-[#F59E0B] text-[#0F172A] font-semibold rounded-lg hover:bg-[#D97706] transition-all shadow-lg shadow-[#F59E0B]/30 disabled:opacity-60"
           >
-            {simulating
-              ? <Loader2 className="w-4 h-4 animate-spin" />
-              : <Zap className="w-4 h-4" />}
-            {simulating ? 'Generating...' : 'Generate Traffic 🚀'}
+            {simulating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />}
+            {simulating ? 'Generating...' : 'Simulate Demo Traffic'}
           </button>
         </div>
       </div>
 
-      {/* Metric Cards */}
+      {/* Metric Cards (real backend-computed 24h deltas) */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <MetricCard title="Total Requests" value={formatNumber(data.total_requests)} change={12.5}
-          icon={Activity} data={data.sparklines.total_requests} iconColor="#6366F1" />
-        <MetricCard title="Error Rate" value={`${data.error_rate}%`} change={-8.3}
-          icon={AlertCircle} data={data.sparklines.error_rate} iconColor="#EF4444" />
-        <MetricCard title="Avg Response Time" value={`${data.avg_response_time}ms`} change={-12.1}
-          icon={Clock} data={data.sparklines.response_time} iconColor="#22C55E" />
-        <MetricCard title="Active APIs" value={String(data.active_apis)} change={7.1}
-          icon={Database} data={data.sparklines.active_apis} iconColor="#F59E0B" />
+        <MetricCard
+          title="Total Requests"
+          value={formatNumber(data.total_requests)}
+          change={data.changes?.total_requests}
+          icon={Activity}
+          data={data.sparklines.total_requests}
+          iconColor="#6366F1"
+        />
+        <MetricCard
+          title="Error Rate"
+          value={`${data.error_rate}%`}
+          change={data.changes?.error_rate}
+          icon={AlertCircle}
+          data={data.sparklines.error_rate}
+          iconColor="#EF4444"
+        />
+        <MetricCard
+          title="Avg Response Time"
+          value={`${data.avg_response_time}ms`}
+          change={data.changes?.avg_response_time}
+          icon={Clock}
+          data={data.sparklines.response_time}
+          iconColor="#22C55E"
+        />
+        <MetricCard
+          title="Registered APIs"
+          value={String(data.active_apis)}
+          change={null}
+          icon={Database}
+          data={data.sparklines.active_apis}
+          iconColor="#F59E0B"
+        />
       </div>
 
       {/* Traffic Chart */}
       <div className="bg-[#1E293B] rounded-xl p-6 border border-white/10 backdrop-blur-lg">
-        <h2 className="text-xl font-semibold text-[#E2E8F0] mb-6">API Requests Over Time</h2>
+        <h2 className="text-xl font-semibold text-[#E2E8F0] mb-6">API Requests Over Time (Last 6h)</h2>
         <div className="h-80">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={data.traffic_chart}>
@@ -203,7 +249,7 @@ export function Dashboard() {
         </div>
         <div className="space-y-3">
           {data.top_risky_ips.length === 0 ? (
-            <p className="text-[#94A3B8] text-sm">No risky IPs detected.</p>
+            <p className="text-[#94A3B8] text-sm">No IP traffic recorded yet.</p>
           ) : (
             data.top_risky_ips.map((item, i) => (
               <div key={item.ip} className="flex items-center gap-4 p-3 bg-[#0F172A] rounded-lg border border-white/5">
@@ -234,8 +280,10 @@ export function Dashboard() {
       <div className="bg-[#1E293B] rounded-xl p-6 border border-white/10 backdrop-blur-lg">
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-xl font-semibold text-[#E2E8F0]">Recent API Logs</h2>
-          <button onClick={() => navigate('/logs')}
-            className="px-4 py-2 bg-[#6366F1] text-white rounded-lg hover:bg-[#5558E3] transition-all">
+          <button
+            onClick={() => navigate('/logs')}
+            className="px-4 py-2 bg-[#6366F1] text-white rounded-lg hover:bg-[#5558E3] transition-all"
+          >
             View All Logs
           </button>
         </div>
@@ -253,26 +301,37 @@ export function Dashboard() {
               </tr>
             </thead>
             <tbody>
-              {recentLogs.map((log) => (
-                <tr key={log.id} className={getRiskRowClass(log.risk_score)}>
-                  <td className="py-3 px-4 text-sm text-[#E2E8F0]">{new Date(log.timestamp).toLocaleString()}</td>
-                  <td className="py-3 px-4 text-sm text-[#E2E8F0] font-mono">{log.endpoint}</td>
-                  <td className="py-3 px-4">
-                    <span className={`px-2 py-1 rounded text-xs font-medium ${
-                      log.method === 'GET' ? 'bg-[#22C55E]/10 text-[#22C55E]' :
-                      log.method === 'POST' ? 'bg-[#6366F1]/10 text-[#6366F1]' :
-                      log.method === 'PUT' ? 'bg-[#F59E0B]/10 text-[#F59E0B]' :
-                      'bg-[#EF4444]/10 text-[#EF4444]'
-                    }`}>{log.method}</span>
-                  </td>
-                  <td className="py-3 px-4"><StatusBadge status={log.status_code} /></td>
-                  <td className="py-3 px-4 text-sm text-[#E2E8F0]">{log.response_time}ms</td>
-                  <td className={`py-3 px-4 text-sm ${getRiskColor(log.risk_score)}`}>
-                    {log.risk_score.toFixed(0)}
-                  </td>
-                  <td className="py-3 px-4 text-sm text-[#94A3B8]">{log.risk_reason || 'Normal'}</td>
+              {recentLogs.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-6 text-center text-[#94A3B8]">No logs recorded yet.</td>
                 </tr>
-              ))}
+              ) : (
+                recentLogs.map((log) => (
+                  <tr key={log.id} className={getRiskRowClass(log.risk_score)}>
+                    <td className="py-3 px-4 text-sm text-[#E2E8F0]">{new Date(log.timestamp).toLocaleString()}</td>
+                    <td className="py-3 px-4 text-sm text-[#E2E8F0] font-mono">
+                      {log.endpoint}
+                      {log.is_simulated && (
+                        <span className="ml-2 px-1.5 py-0.5 text-[10px] rounded bg-[#F59E0B]/20 text-[#F59E0B]">DEMO</span>
+                      )}
+                    </td>
+                    <td className="py-3 px-4">
+                      <span className={`px-2 py-1 rounded text-xs font-medium ${
+                        log.method === 'GET' ? 'bg-[#22C55E]/10 text-[#22C55E]' :
+                        log.method === 'POST' ? 'bg-[#6366F1]/10 text-[#6366F1]' :
+                        log.method === 'PUT' ? 'bg-[#F59E0B]/10 text-[#F59E0B]' :
+                        'bg-[#EF4444]/10 text-[#EF4444]'
+                      }`}>{log.method}</span>
+                    </td>
+                    <td className="py-3 px-4"><StatusBadge status={log.status_code} /></td>
+                    <td className="py-3 px-4 text-sm text-[#E2E8F0]">{log.response_time}ms</td>
+                    <td className={`py-3 px-4 text-sm ${getRiskColor(log.risk_score)}`}>
+                      {log.risk_score.toFixed(0)}
+                    </td>
+                    <td className="py-3 px-4 text-sm text-[#94A3B8]">{log.risk_reason || 'Normal'}</td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

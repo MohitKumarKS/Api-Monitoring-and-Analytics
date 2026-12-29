@@ -16,7 +16,10 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (res) => res,
   (err) => {
-    if (err.response?.status === 401) {
+    const isAuthAttempt =
+      err.config?.url?.includes('/auth/login') ||
+      err.config?.url?.includes('/auth/register');
+    if (err.response?.status === 401 && !isAuthAttempt) {
       localStorage.removeItem('access_token');
       localStorage.removeItem('user');
       window.location.href = '/';
@@ -31,6 +34,10 @@ export const login = (email: string, password: string) =>
 export const register = (name: string, email: string, password: string) =>
   api.post('/auth/register', { name, email, password });
 export const getMe = () => api.get('/auth/me');
+export const updateProfile = (data: { name?: string; email?: string }) =>
+  api.put('/auth/me', data);
+export const changePassword = (data: { current_password: string; new_password: string }) =>
+  api.post('/auth/change-password', data);
 export const generateApiKey = () => api.post('/auth/generate-api-key');
 
 // Dashboard
@@ -49,6 +56,7 @@ export const getLogs = (params: {
   search?: string;
   method?: string;
   status_group?: string;
+  api_id?: number;
   page?: number;
   page_size?: number;
 }) => api.get('/logs', { params });
@@ -61,6 +69,7 @@ export const exportLogsUrl = (params: {
   search?: string;
   method?: string;
   status_group?: string;
+  api_id?: number;
 }) => {
   const token = localStorage.getItem('access_token');
   const base = import.meta.env.VITE_API_URL ?? 'http://localhost:8000';
@@ -68,7 +77,7 @@ export const exportLogsUrl = (params: {
   if (params.search) qs.set('search', params.search);
   if (params.method && params.method !== 'all') qs.set('method', params.method);
   if (params.status_group && params.status_group !== 'all') qs.set('status_group', params.status_group);
-  // Return fetch-based download (needs auth header)
+  if (params.api_id !== undefined) qs.set('api_id', String(params.api_id));
   return { url: `${base}/logs/export?${qs.toString()}`, token };
 };
 
