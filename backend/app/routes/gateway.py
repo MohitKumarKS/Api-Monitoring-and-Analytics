@@ -1,16 +1,16 @@
 import time
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.config import config
-from app.core.deps import get_current_user
+from app.core.gateway_auth import resolve_gateway_caller
 from app.database import get_db, utcnow
-from app.models.api import API
 from app.models.log import Log
 from app.models.settings import Settings
-from app.models.user import User
 from app.services.proxy_service import forward_request
 from app.services.rate_limiter import compute_risk, maybe_create_alert
 from app.services.ssrf import SSRFBlockedError
@@ -35,25 +35,20 @@ async def proxy_gateway(
     request: Request,
     path: str = "",
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
 ):
     """
     Authenticated reverse-proxy gateway route.
 
-    Forwards GET/POST/PUT/PATCH/DELETE requests to a registered upstream API
-    owned by the caller, enforces SSRF protections, strips sensitive auth/cookie
-    headers, measures genuine end-to-end latency with time.perf_counter(),
-    evaluates rule-based IP risk scoring, and logs the real transaction.
+    Accepts either a per-API X-API-Key header or the owning user's Bearer JWT.
+    Enforces per-key RPM limits, SSRF protections, header redaction, real
+    perf_counter() latency measurement, and rule-based IP risk scoring.
     """
-    api = (
-        db.query(API)
-        .filter(API.id == api_id, API.created_by == current_user.id)
-        .first()
-    )
-    if not api:
-        raise HTTPException(status_code=404, detail="API not found")
-
+    caller = resolve_gateway_caller(api_id, request, db)
+    api = caller.api
+    current_user = caller.user
+    api_key = caller.api_key
     client_ip = _extract_client_ip(request)
+    logged_path = f"/{path.lstrip('/')}" if path else "/"
 
     user_settings = (
         db.query(Settings).filter(Settings.user_id == current_user.id).first()
@@ -64,15 +59,80 @@ async def proxy_gateway(
     warning_threshold = min(config.RISK_WARNING_THRESHOLD, max(0.0, block_threshold - 1))
     alerts_enabled = user_settings.alerts_enabled if user_settings else True
 
-    # Pre-flight risk / rate-limit check BEFORE contacting upstream
+    rate_limit_headers: dict[str, str] = {}
+
+    # Enforce per-API-key RPM limit (Phase 4 upgrades this to atomic Redis)
+    if api_key is not None:
+        window_start = utcnow() - timedelta(seconds=60)
+        key_hits = (
+            db.query(func.count(Log.id))
+            .filter(
+                Log.api_key_id == api_key.id,
+                Log.timestamp >= window_start,
+                Log.status_code != 429,
+                Log.is_simulated.is_(False),
+            )
+            .scalar()
+            or 0
+        )
+        remaining = max(0, api_key.rate_limit_rpm - key_hits)
+        rate_limit_headers = {
+            "X-RateLimit-Limit": str(api_key.rate_limit_rpm),
+            "X-RateLimit-Remaining": str(max(0, remaining - 1)),
+        }
+        if key_hits >= api_key.rate_limit_rpm:
+            api_key.last_used_at = utcnow()
+            db.add(
+                Log(
+                    api_id=api.id,
+                    api_key_id=api_key.id,
+                    endpoint=logged_path,
+                    method=request.method,
+                    status_code=429,
+                    response_time=0,
+                    ip_address=client_ip,
+                    region="Gateway",
+                    risk_score=max(block_threshold, 70.0),
+                    risk_reason="API key rate limit exceeded",
+                    is_simulated=False,
+                    source="gateway",
+                    timestamp=utcnow(),
+                )
+            )
+            db.commit()
+            maybe_create_alert(
+                db=db,
+                risk_score=max(block_threshold, 70.0),
+                risk_reason="API key rate limit exceeded",
+                api_name=api.name,
+                ip_address=client_ip,
+                user_id=current_user.id,
+                api_id=api.id,
+                warning_threshold=warning_threshold,
+                block_threshold=block_threshold,
+                alerts_enabled=alerts_enabled,
+            )
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "API key rate limit exceeded."},
+                headers={
+                    "X-RateLimit-Limit": str(api_key.rate_limit_rpm),
+                    "X-RateLimit-Remaining": "0",
+                    "Retry-After": "60",
+                },
+            )
+
+    # Pre-flight IP risk check BEFORE contacting upstream
     pre_start = time.perf_counter()
     pre_risk, pre_reason = compute_risk(db, api.id, client_ip, status_code=200)
     if pre_risk >= block_threshold:
         elapsed_ms = max(0, int((time.perf_counter() - pre_start) * 1000))
-        logged_path = f"/{path.lstrip('/')}" if path else "/"
+        if api_key is not None:
+            api_key.last_used_at = utcnow()
         db.add(
             Log(
                 api_id=api.id,
+                api_key_id=api_key.id if api_key else None,
                 endpoint=logged_path,
                 method=request.method,
                 status_code=429,
@@ -109,6 +169,7 @@ async def proxy_gateway(
             headers={
                 "X-Gateway-Latency-Ms": str(elapsed_ms),
                 "X-Gateway-Risk-Score": f"{pre_risk:.1f}",
+                **rate_limit_headers,
             },
         )
 
@@ -136,9 +197,13 @@ async def proxy_gateway(
         db, api.id, client_ip, status_code=result.status_code
     )
 
+    if api_key is not None:
+        api_key.last_used_at = utcnow()
+
     db.add(
         Log(
             api_id=api.id,
+            api_key_id=api_key.id if api_key else None,
             endpoint=result.upstream_path,
             method=request.method,
             status_code=result.status_code,
@@ -171,6 +236,7 @@ async def proxy_gateway(
     obs_headers = {
         "X-Gateway-Latency-Ms": str(result.elapsed_ms),
         "X-Gateway-Risk-Score": f"{risk_score:.1f}",
+        **rate_limit_headers,
     }
 
     if result.error_detail:
@@ -181,7 +247,6 @@ async def proxy_gateway(
         )
 
     response_headers = {**result.headers, **obs_headers}
-    # Starlette forbids a body on 204/304 responses
     content = b"" if result.status_code in {204, 304} else result.body
     return Response(
         content=content,
