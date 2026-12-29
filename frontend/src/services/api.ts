@@ -43,13 +43,31 @@ export const generateApiKey = () => api.post('/auth/generate-api-key');
 // Dashboard
 export const getDashboard = () => api.get('/dashboard');
 
-// APIs
+// APIs & Health Checks
 export const getAPIs = () => api.get('/apis');
-export const createAPI = (data: { name: string; base_url: string; description?: string }) =>
-  api.post('/apis', data);
-export const updateAPI = (id: number, data: { name?: string; base_url?: string; description?: string }) =>
-  api.put(`/apis/${id}`, data);
+export const createAPI = (data: {
+  name: string;
+  base_url: string;
+  description?: string;
+  health_check_path?: string;
+  timeout_seconds?: number;
+}) => api.post('/apis', data);
+export const updateAPI = (
+  id: number,
+  data: {
+    name?: string;
+    base_url?: string;
+    description?: string;
+    health_check_path?: string;
+    timeout_seconds?: number;
+  }
+) => api.put(`/apis/${id}`, data);
 export const deleteAPI = (id: number) => api.delete(`/apis/${id}`);
+export const runHealthCheck = (id: number) => api.post(`/apis/${id}/health-check`);
+export const getHealthChecks = (id: number, limit = 10) =>
+  api.get(`/apis/${id}/health-checks`, { params: { limit } });
+export const getGatewayUrl = (id: number) =>
+  `${import.meta.env.VITE_API_URL ?? 'http://localhost:8000'}/gateway/${id}/`;
 
 // Logs
 export const getLogs = (params: {

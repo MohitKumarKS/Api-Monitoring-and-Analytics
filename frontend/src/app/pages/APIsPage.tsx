@@ -1,19 +1,42 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Eye, Pencil, Trash2, Search, Loader2, AlertCircle } from 'lucide-react';
+import {
+  Plus, Eye, Pencil, Trash2, Search, Loader2, AlertCircle,
+  Copy, CheckCircle, HeartPulse, XCircle,
+} from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '../components/ui/dialog';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
-import { getAPIs, createAPI, updateAPI, deleteAPI } from '../../services/api';
+import {
+  getAPIs, createAPI, updateAPI, deleteAPI,
+  runHealthCheck, getHealthChecks, getGatewayUrl,
+} from '../../services/api';
 
 interface APIItem {
   id: number;
   name: string;
   base_url: string;
   description?: string;
+  health_check_path: string;
+  timeout_seconds: number;
   total_requests: number;
   created_at: string;
+}
+
+interface HealthCheckItem {
+  id: number;
+  status_code: number | null;
+  response_time_ms: number;
+  is_healthy: boolean;
+  error_message?: string | null;
+  checked_at: string;
+}
+
+interface HealthHistory {
+  availability_percent: number;
+  total_checks: number;
+  checks: HealthCheckItem[];
 }
 
 export function APIsPage() {
@@ -21,12 +44,21 @@ export function APIsPage() {
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [editingApi, setEditingApi] = useState<APIItem | null>(null);
   const [viewingApi, setViewingApi] = useState<APIItem | null>(null);
+  const [healthHistory, setHealthHistory] = useState<HealthHistory | null>(null);
+  const [probing, setProbing] = useState(false);
+  const [copiedId, setCopiedId] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [apis, setApis] = useState<APIItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({ name: '', base_url: '', description: '' });
+  const [form, setForm] = useState({
+    name: '',
+    base_url: '',
+    description: '',
+    health_check_path: '/health',
+    timeout_seconds: 10,
+  });
   const [formError, setFormError] = useState('');
 
   const fetchAPIs = async () => {
@@ -52,15 +84,51 @@ export function APIsPage() {
   );
 
   const openAdd = () => {
-    setForm({ name: '', base_url: '', description: '' });
+    setForm({ name: '', base_url: '', description: '', health_check_path: '/health', timeout_seconds: 10 });
     setFormError('');
     setIsAddOpen(true);
   };
 
   const openEdit = (api: APIItem) => {
-    setForm({ name: api.name, base_url: api.base_url, description: api.description || '' });
+    setForm({
+      name: api.name,
+      base_url: api.base_url,
+      description: api.description || '',
+      health_check_path: api.health_check_path || '/health',
+      timeout_seconds: api.timeout_seconds || 10,
+    });
     setFormError('');
     setEditingApi(api);
+  };
+
+  const openDetails = async (api: APIItem) => {
+    setViewingApi(api);
+    setHealthHistory(null);
+    try {
+      const res = await getHealthChecks(api.id, 5);
+      setHealthHistory(res.data);
+    } catch {
+      // show modal without history
+    }
+  };
+
+  const handleRunHealthCheck = async (apiId: number) => {
+    setProbing(true);
+    try {
+      await runHealthCheck(apiId);
+      const res = await getHealthChecks(apiId, 5);
+      setHealthHistory(res.data);
+    } catch {
+      setPageError('Health check probe failed.');
+    } finally {
+      setProbing(false);
+    }
+  };
+
+  const handleCopyGateway = (apiId: number) => {
+    navigator.clipboard.writeText(getGatewayUrl(apiId));
+    setCopiedId(apiId);
+    setTimeout(() => setCopiedId(null), 2000);
   };
 
   const validateUrl = (url: string) => /^https?:\/\/.+/i.test(url.trim());
@@ -77,7 +145,10 @@ export function APIsPage() {
     setSaving(true);
     setFormError('');
     try {
-      await createAPI(form);
+      await createAPI({
+        ...form,
+        timeout_seconds: Number(form.timeout_seconds) || 10,
+      });
       setIsAddOpen(false);
       await fetchAPIs();
     } catch (err: any) {
@@ -100,7 +171,10 @@ export function APIsPage() {
     setSaving(true);
     setFormError('');
     try {
-      await updateAPI(editingApi.id, form);
+      await updateAPI(editingApi.id, {
+        ...form,
+        timeout_seconds: Number(form.timeout_seconds) || 10,
+      });
       setEditingApi(null);
       await fetchAPIs();
     } catch (err: any) {
@@ -111,7 +185,7 @@ export function APIsPage() {
   };
 
   const handleDelete = async (id: number) => {
-    if (!window.confirm('Delete this API and all its logs?')) return;
+    if (!window.confirm('Delete this API and all its logs and health checks?')) return;
     setPageError('');
     try {
       await deleteAPI(id);
@@ -127,7 +201,7 @@ export function APIsPage() {
         <div>
           <h1 className="text-3xl font-semibold text-[#E2E8F0] mb-2">API Management</h1>
           <p className="text-[#94A3B8]">
-            Register and manage API metadata (reverse-proxy monitoring planned for Phase 2)
+            Register upstream APIs, route real traffic through the gateway, and run health probes
           </p>
         </div>
 
@@ -143,7 +217,7 @@ export function APIsPage() {
           </DialogTrigger>
           <DialogContent className="bg-[#1E293B] border-white/10">
             <DialogHeader>
-              <DialogTitle className="text-[#E2E8F0]">Add New API</DialogTitle>
+              <DialogTitle className="text-[#E2E8F0]">Register Upstream API</DialogTitle>
             </DialogHeader>
             <div className="space-y-4 mt-4">
               {formError && (
@@ -155,21 +229,46 @@ export function APIsPage() {
                 <Label htmlFor="apiName" className="text-[#E2E8F0]">API Name *</Label>
                 <Input
                   id="apiName"
-                  placeholder="e.g., User Service API"
+                  placeholder="e.g., Users Service"
                   value={form.name}
                   onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
                   className="bg-[#0F172A] border-white/10 text-[#E2E8F0] mt-2"
                 />
               </div>
               <div>
-                <Label htmlFor="baseUrl" className="text-[#E2E8F0]">Base URL *</Label>
+                <Label htmlFor="baseUrl" className="text-[#E2E8F0]">Upstream Base URL *</Label>
                 <Input
                   id="baseUrl"
-                  placeholder="e.g., https://api.example.com"
+                  placeholder="e.g., http://127.0.0.1:8001"
                   value={form.base_url}
                   onChange={(e) => setForm((f) => ({ ...f, base_url: e.target.value }))}
                   className="bg-[#0F172A] border-white/10 text-[#E2E8F0] mt-2"
                 />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <Label htmlFor="healthPath" className="text-[#E2E8F0]">Health Check Path</Label>
+                  <Input
+                    id="healthPath"
+                    placeholder="/health"
+                    value={form.health_check_path}
+                    onChange={(e) => setForm((f) => ({ ...f, health_check_path: e.target.value }))}
+                    className="bg-[#0F172A] border-white/10 text-[#E2E8F0] mt-2"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="timeoutSec" className="text-[#E2E8F0]">Timeout (s)</Label>
+                  <Input
+                    id="timeoutSec"
+                    type="number"
+                    min={1}
+                    max={60}
+                    step={0.5}
+                    value={form.timeout_seconds}
+                    onChange={(e) => setForm((f) => ({ ...f, timeout_seconds: Number(e.target.value) }))}
+                    className="bg-[#0F172A] border-white/10 text-[#E2E8F0] mt-2"
+                  />
+                </div>
               </div>
               <div>
                 <Label htmlFor="description" className="text-[#E2E8F0]">Description</Label>
@@ -226,9 +325,9 @@ export function APIsPage() {
               <thead>
                 <tr className="border-b border-white/10">
                   <th className="text-left py-4 px-4 text-sm font-medium text-[#94A3B8]">API Name</th>
-                  <th className="text-left py-4 px-4 text-sm font-medium text-[#94A3B8]">Base URL</th>
+                  <th className="text-left py-4 px-4 text-sm font-medium text-[#94A3B8]">Upstream URL</th>
+                  <th className="text-left py-4 px-4 text-sm font-medium text-[#94A3B8]">Gateway Route</th>
                   <th className="text-left py-4 px-4 text-sm font-medium text-[#94A3B8]">Total Logs</th>
-                  <th className="text-left py-4 px-4 text-sm font-medium text-[#94A3B8]">Created Date</th>
                   <th className="text-left py-4 px-4 text-sm font-medium text-[#94A3B8]">Actions</th>
                 </tr>
               </thead>
@@ -259,16 +358,31 @@ export function APIsPage() {
                         <span className="text-[#94A3B8] font-mono text-sm">{api.base_url}</span>
                       </td>
                       <td className="py-4 px-4">
-                        <span className="text-[#E2E8F0]">{api.total_requests.toLocaleString()}</span>
+                        <div className="flex items-center gap-2">
+                          <code className="text-xs text-[#6366F1] bg-[#6366F1]/10 px-2 py-1 rounded">
+                            /gateway/{api.id}/
+                          </code>
+                          <button
+                            onClick={() => handleCopyGateway(api.id)}
+                            title="Copy full gateway URL"
+                            className="p-1 hover:bg-white/5 rounded"
+                          >
+                            {copiedId === api.id ? (
+                              <CheckCircle className="w-3.5 h-3.5 text-[#22C55E]" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5 text-[#94A3B8]" />
+                            )}
+                          </button>
+                        </div>
                       </td>
                       <td className="py-4 px-4">
-                        <span className="text-[#94A3B8]">{new Date(api.created_at).toLocaleDateString()}</span>
+                        <span className="text-[#E2E8F0]">{api.total_requests.toLocaleString()}</span>
                       </td>
                       <td className="py-4 px-4">
                         <div className="flex items-center gap-2">
                           <button
-                            onClick={() => setViewingApi(api)}
-                            title="View API details"
+                            onClick={() => openDetails(api)}
+                            title="Details & health checks"
                             className="p-2 hover:bg-[#6366F1]/10 rounded-lg transition-all group"
                           >
                             <Eye className="w-4 h-4 text-[#94A3B8] group-hover:text-[#6366F1]" />
@@ -320,13 +434,37 @@ export function APIsPage() {
               />
             </div>
             <div>
-              <Label htmlFor="editBaseUrl" className="text-[#E2E8F0]">Base URL *</Label>
+              <Label htmlFor="editBaseUrl" className="text-[#E2E8F0]">Upstream Base URL *</Label>
               <Input
                 id="editBaseUrl"
                 value={form.base_url}
                 onChange={(e) => setForm((f) => ({ ...f, base_url: e.target.value }))}
                 className="bg-[#0F172A] border-white/10 text-[#E2E8F0] mt-2"
               />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label htmlFor="editHealthPath" className="text-[#E2E8F0]">Health Check Path</Label>
+                <Input
+                  id="editHealthPath"
+                  value={form.health_check_path}
+                  onChange={(e) => setForm((f) => ({ ...f, health_check_path: e.target.value }))}
+                  className="bg-[#0F172A] border-white/10 text-[#E2E8F0] mt-2"
+                />
+              </div>
+              <div>
+                <Label htmlFor="editTimeoutSec" className="text-[#E2E8F0]">Timeout (s)</Label>
+                <Input
+                  id="editTimeoutSec"
+                  type="number"
+                  min={1}
+                  max={60}
+                  step={0.5}
+                  value={form.timeout_seconds}
+                  onChange={(e) => setForm((f) => ({ ...f, timeout_seconds: Number(e.target.value) }))}
+                  className="bg-[#0F172A] border-white/10 text-[#E2E8F0] mt-2"
+                />
+              </div>
             </div>
             <div>
               <Label htmlFor="editDescription" className="text-[#E2E8F0]">Description</Label>
@@ -350,9 +488,9 @@ export function APIsPage() {
         </DialogContent>
       </Dialog>
 
-      {/* View Details Modal */}
+      {/* View Details & Health Checks Modal */}
       <Dialog open={!!viewingApi} onOpenChange={(open) => { if (!open) setViewingApi(null); }}>
-        <DialogContent className="bg-[#1E293B] border-white/10">
+        <DialogContent className="bg-[#1E293B] border-white/10 max-w-lg">
           <DialogHeader>
             <DialogTitle className="text-[#E2E8F0]">{viewingApi?.name}</DialogTitle>
           </DialogHeader>
@@ -360,31 +498,79 @@ export function APIsPage() {
             <div className="space-y-4 mt-2 text-sm">
               <div className="p-4 bg-[#0F172A] rounded-lg border border-white/10 space-y-2">
                 <div>
-                  <span className="text-[#94A3B8] text-xs block">API ID</span>
-                  <span className="text-[#E2E8F0] font-mono">#{viewingApi.id}</span>
-                </div>
-                <div>
-                  <span className="text-[#94A3B8] text-xs block">Base URL</span>
+                  <span className="text-[#94A3B8] text-xs block">Upstream Base URL</span>
                   <span className="text-[#E2E8F0] font-mono break-all">{viewingApi.base_url}</span>
                 </div>
                 <div>
-                  <span className="text-[#94A3B8] text-xs block">Description</span>
-                  <span className="text-[#E2E8F0]">{viewingApi.description || '—'}</span>
+                  <span className="text-[#94A3B8] text-xs block">Gateway Proxy URL</span>
+                  <code className="text-[#6366F1] text-xs break-all">{getGatewayUrl(viewingApi.id)}</code>
                 </div>
-                <div>
-                  <span className="text-[#94A3B8] text-xs block">Recorded Logs</span>
-                  <span className="text-[#E2E8F0]">{viewingApi.total_requests.toLocaleString()}</span>
-                </div>
-                <div>
-                  <span className="text-[#94A3B8] text-xs block">Registered On</span>
-                  <span className="text-[#E2E8F0]">{new Date(viewingApi.created_at).toLocaleString()}</span>
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <span className="text-[#94A3B8] text-xs block">Health Path</span>
+                    <span className="text-[#E2E8F0] font-mono">{viewingApi.health_check_path}</span>
+                  </div>
+                  <div>
+                    <span className="text-[#94A3B8] text-xs block">Timeout</span>
+                    <span className="text-[#E2E8F0]">{viewingApi.timeout_seconds}s</span>
+                  </div>
                 </div>
               </div>
+
+              {/* Separate Active Health Probes section */}
+              <div className="p-4 bg-[#0F172A] rounded-lg border border-white/10 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <HeartPulse className="w-4 h-4 text-[#22C55E]" />
+                    <span className="text-[#E2E8F0] font-medium">Active Health Checks</span>
+                  </div>
+                  <Button
+                    size="sm"
+                    onClick={() => handleRunHealthCheck(viewingApi.id)}
+                    disabled={probing}
+                    className="bg-[#22C55E] hover:bg-[#16A34A] text-[#0F172A] font-medium"
+                  >
+                    {probing ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : null}
+                    {probing ? 'Probing...' : 'Run Probe'}
+                  </Button>
+                </div>
+
+                {healthHistory && healthHistory.total_checks > 0 ? (
+                  <>
+                    <p className="text-xs text-[#94A3B8]">
+                      Availability: <span className="text-[#E2E8F0] font-semibold">{healthHistory.availability_percent}%</span>
+                      {' '}({healthHistory.total_checks} probe{healthHistory.total_checks !== 1 ? 's' : ''})
+                    </p>
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                      {healthHistory.checks.map((c) => (
+                        <div key={c.id} className="flex items-center justify-between text-xs py-1 border-t border-white/5">
+                          <span className="flex items-center gap-1.5">
+                            {c.is_healthy ? (
+                              <CheckCircle className="w-3.5 h-3.5 text-[#22C55E]" />
+                            ) : (
+                              <XCircle className="w-3.5 h-3.5 text-[#EF4444]" />
+                            )}
+                            <span className="text-[#E2E8F0]">
+                              {c.status_code ?? 'ERR'} · {c.response_time_ms}ms
+                            </span>
+                          </span>
+                          <span className="text-[#94A3B8]">
+                            {c.error_message || new Date(c.checked_at).toLocaleTimeString()}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-xs text-[#94A3B8]">No health probes recorded yet (tracked separately from traffic logs).</p>
+                )}
+              </div>
+
               <Button
                 onClick={() => navigate(`/logs?api_id=${viewingApi.id}`)}
                 className="w-full bg-[#6366F1] hover:bg-[#5558E3] text-white"
               >
-                View Request Logs
+                View Traffic Logs
               </Button>
             </div>
           )}

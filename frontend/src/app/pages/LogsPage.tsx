@@ -9,7 +9,7 @@ interface LogItem {
   id: number; timestamp: string; endpoint: string; method: string;
   status_code: number; response_time: number; region: string;
   ip_address: string; risk_score: number; risk_reason: string;
-  is_simulated?: boolean;
+  is_simulated?: boolean; source?: string;
 }
 
 interface DemoResult {
@@ -296,9 +296,13 @@ export function LogsPage() {
                         <td className="py-3 px-4 text-sm text-[#E2E8F0]">{new Date(log.timestamp).toLocaleString()}</td>
                         <td className="py-3 px-4 text-sm text-[#E2E8F0] font-mono">
                           {log.endpoint}
-                          {log.is_simulated && (
+                          {log.source === 'gateway' ? (
+                            <span className="ml-2 px-1.5 py-0.5 text-[10px] rounded bg-[#22C55E]/20 text-[#22C55E]">GATEWAY</span>
+                          ) : log.is_simulated ? (
                             <span className="ml-2 px-1.5 py-0.5 text-[10px] rounded bg-[#F59E0B]/20 text-[#F59E0B]">DEMO</span>
-                          )}
+                          ) : log.source === 'protected_demo' ? (
+                            <span className="ml-2 px-1.5 py-0.5 text-[10px] rounded bg-[#6366F1]/20 text-[#6366F1]">PROTECTED</span>
+                          ) : null}
                         </td>
                         <td className="py-3 px-4">
                           <span className={`px-2 py-1 rounded text-xs font-medium ${
