@@ -19,6 +19,14 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
 from app.main import app
+from app.services.redis_limiter import reset_redis_client
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limiter_state():
+    reset_redis_client()
+    yield
+    reset_redis_client()
 
 
 @pytest.fixture()
