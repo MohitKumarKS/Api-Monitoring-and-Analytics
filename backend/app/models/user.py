@@ -16,6 +16,7 @@ class User(Base):
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     apis = relationship("API", back_populates="owner", cascade="all, delete-orphan")
+    api_keys = relationship("APIKey", back_populates="user", cascade="all, delete-orphan")
     alerts = relationship("Alert", back_populates="user", cascade="all, delete-orphan")
     settings = relationship(
         "Settings", back_populates="user", uselist=False, cascade="all, delete-orphan"

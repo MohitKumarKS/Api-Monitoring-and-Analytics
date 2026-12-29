@@ -6,6 +6,7 @@ from pydantic import BaseModel
 class LogOut(BaseModel):
     id: int
     api_id: int
+    api_key_id: Optional[int] = None
     endpoint: str
     method: str
     status_code: int

@@ -19,6 +19,7 @@ class API(Base):
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     owner = relationship("User", back_populates="apis")
+    api_keys = relationship("APIKey", back_populates="api", cascade="all, delete-orphan")
     logs = relationship("Log", back_populates="api", cascade="all, delete-orphan")
     alerts = relationship("Alert", back_populates="api", passive_deletes=True)
     health_checks = relationship(

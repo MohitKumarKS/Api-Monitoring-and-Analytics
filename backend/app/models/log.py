@@ -14,6 +14,9 @@ class Log(Base):
     api_id = Column(
         Integer, ForeignKey("apis.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    api_key_id = Column(
+        Integer, ForeignKey("api_keys.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     endpoint = Column(String, nullable=False)
     method = Column(String, nullable=False)
     status_code = Column(Integer, nullable=False, index=True)
