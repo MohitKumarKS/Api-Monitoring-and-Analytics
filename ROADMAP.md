@@ -21,17 +21,18 @@ This roadmap tracks verified completed milestones and planned phases. Planned it
 
 ---
 
-## Phase 2 — Real API Gateway & Reverse Proxy (Next)
-- Add async `httpx` reverse-proxy router (`/gateway/{api_id}/{path:path}`) supporting `GET`, `POST`, `PUT`, `PATCH`, `DELETE`
-- Forward headers/body safely and redact sensitive headers (`Authorization`, `X-API-Key`, `Cookie`) from logs
-- Measure genuine end-to-end upstream proxy latency and capture real status codes, errors, timeouts, and client IP
-- Enforce SSRF protection (approved `http`/`https` schemes, reject private/internal/metadata IPs by default, DNS-rebinding/redirect guards, explicit local dev allowlist)
-- Add 3 independently runnable sample FastAPI services for real integration testing and demos
-- Separate health-check availability probes from live proxied traffic monitoring
+## Phase 2 — Real API Gateway & Reverse Proxy ✅ (Completed)
+- [x] Add async `httpx` reverse-proxy router (`/gateway/{api_id}/{path:path}`) supporting `GET`, `POST`, `PUT`, `PATCH`, `DELETE`
+- [x] Forward safe headers/body and strip sensitive headers (`Authorization`, `X-API-Key`, `Cookie`) before forwarding
+- [x] Measure genuine end-to-end upstream proxy latency (`time.perf_counter()`) and capture real status codes, `502`/`504` errors, and client IP
+- [x] Enforce SSRF protection (approved `http`/`https` schemes, reject metadata/private/reserved IPs, HTTP IP pinning, `follow_redirects=False`, dev-only local allowlist)
+- [x] Add 3 independently runnable sample FastAPI services (`sample_apis/`) for integration testing and demos
+- [x] Separate active health-check availability probes (`health_checks` table) from live proxied traffic monitoring (`logs` table)
+- [x] Show gateway URLs, source badges (`GATEWAY`, `PROTECTED`, `DEMO`), and health probe history in the UI
 
 ---
 
-## Phase 3 — Professional API Key Lifecycle Management
+## Phase 3 — Professional API Key Lifecycle Management (Next)
 - Add dedicated `api_keys` table (`user_id`, `api_id`, `name`, `key_prefix`, `key_hash`, `rate_limit_rpm`, `is_active`, `last_used_at`, `expires_at`, `created_at`)
 - Support multiple keys per API, revocation, rotation, and expiry enforcement
 - Validate incoming `x-api-key` credentials on `/gateway/*` routes

@@ -4,7 +4,7 @@ API Sentinel follows a **modular monolith** architecture so backend concerns sta
 
 ---
 
-## Current Implemented Architecture (Phase 1)
+## Current Implemented Architecture (Phases 1 & 2)
 
 ```text
 React + TypeScript SPA (Vite + Tailwind v4 + Recharts)
@@ -12,14 +12,28 @@ React + TypeScript SPA (Vite + Tailwind v4 + Recharts)
         ▼
 FastAPI Modular Monolith (backend/app/main.py)
   ├── core/       config validation, bcrypt/JWT/API-key hashing, HTTPBearer dep
-  ├── routes/     auth, apis, logs, dashboard, analytics, alerts, settings
+  ├── routes/     auth, apis (+ health checks), gateway, logs, dashboard,
+  │               analytics, alerts, settings
   ├── schemas/    Pydantic v2 request/response validation contracts
-  ├── services/   analytics aggregations, rule-based risk & alert engine
-  └── models/     SQLAlchemy 2 ORM (User, API, Log, Alert, Settings)
-        │
-        ▼
-PostgreSQL (managed via Alembic migrations)
+  ├── services/   ssrf guard, async httpx proxy_service, analytics,
+  │               rule-based risk & alert engine
+  └── models/     SQLAlchemy 2 ORM (User, API, Log, Alert, Settings, HealthCheck)
+        │                       │
+        ▼                       ▼
+PostgreSQL (Alembic 0002)   Registered Upstream APIs (via /gateway/{api_id}/*)
 ```
+
+### Gateway & SSRF Defense Model
+- `/gateway/{api_id}/{path:path}` requires a valid owner JWT (Phase 3 adds `x-api-key` auth).
+- Every outbound proxy call and health probe runs `build_upstream_url()` + `validate_upstream_url()`:
+  - Schemes limited to `http`/`https`; embedded credentials rejected.
+  - Cloud metadata hosts/IPs (`169.254.169.254`, `metadata.google.internal`, etc.) blocked unconditionally.
+  - Private, loopback, link-local, multicast, reserved, and unspecified IPs blocked by default.
+  - Loopback (`127.0.0.1`, `localhost`) allowed **only** when `ENVIRONMENT != "production"`, `GATEWAY_ALLOW_LOCAL_IN_DEV=true`, and hostname appears in `GATEWAY_ALLOWED_LOCAL_HOSTS`.
+  - Plain HTTP connects directly to the validated pinned IP with the original `Host` header (preventing DNS rebinding TOCTOU).
+  - `follow_redirects=False` blocks redirect-based SSRF.
+  - `Authorization`, `X-API-Key`, and `Cookie` headers are stripped before forwarding upstream.
+- Active health probes store results in `health_checks`, strictly separated from proxied traffic in `logs` (`source="gateway"`, `is_simulated=False`).
 
 ### Tenant Isolation Model
 - Every `API` belongs to a `User` (`apis.created_by`).
