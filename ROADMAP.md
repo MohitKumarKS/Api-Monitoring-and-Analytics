@@ -1,0 +1,63 @@
+# API Sentinel — Engineering Roadmap
+
+This roadmap tracks verified completed milestones and planned phases. Planned items are **not** yet implemented.
+
+---
+
+## Phase 1 — Engineering Stabilization & Quality ✅ (Completed)
+- [x] Standardize configuration via environment variables (no weak secret fallbacks in production)
+- [x] Explicit CORS origins, safe global exception handler, real DB `/health` probe
+- [x] Upgrade password hashing directly to `bcrypt` and JWT expiry to timezone-aware UTC
+- [x] Enforce strict tenant isolation (`user_id`/`api_id`) across APIs, Logs, Exports, Alerts, Dashboard, and Analytics
+- [x] Fix `api_id=0` foreign-key bug and measure handler duration with `time.perf_counter()`
+- [x] Add `is_simulated` flag distinguishing synthetic demo logs from real traffic
+- [x] Add composite indexes (`logs(api_id, ip_address, timestamp)`, `alerts(user_id, status, created_at)`)
+- [x] Introduce Alembic migrations (`0001_initial_schema.py`) verified for upgrade/downgrade
+- [x] Fix IP risk scoring (API-scoped error window, exclude 429 loop, baseline burst ratio, highest-weight reason)
+- [x] Deduplicate alerts via cooldown window and honor `Settings.alert_threshold` / `alerts_enabled`
+- [x] Hash user API key with SHA-256 and reveal full key once on rotation
+- [x] Wire frontend Profile Save, Password Change, Edit API, View API/Alert details, Navbar search/alert badge, and real 24h KPI deltas
+- [x] Add automated Pytest suite (`backend/tests/`)
+
+---
+
+## Phase 2 — Real API Gateway & Reverse Proxy (Next)
+- Add async `httpx` reverse-proxy router (`/gateway/{api_id}/{path:path}`) supporting `GET`, `POST`, `PUT`, `PATCH`, `DELETE`
+- Forward headers/body safely and redact sensitive headers (`Authorization`, `X-API-Key`, `Cookie`) from logs
+- Measure genuine end-to-end upstream proxy latency and capture real status codes, errors, timeouts, and client IP
+- Enforce SSRF protection (approved `http`/`https` schemes, reject private/internal/metadata IPs by default, DNS-rebinding/redirect guards, explicit local dev allowlist)
+- Add 3 independently runnable sample FastAPI services for real integration testing and demos
+- Separate health-check availability probes from live proxied traffic monitoring
+
+---
+
+## Phase 3 — Professional API Key Lifecycle Management
+- Add dedicated `api_keys` table (`user_id`, `api_id`, `name`, `key_prefix`, `key_hash`, `rate_limit_rpm`, `is_active`, `last_used_at`, `expires_at`, `created_at`)
+- Support multiple keys per API, revocation, rotation, and expiry enforcement
+- Validate incoming `x-api-key` credentials on `/gateway/*` routes
+- Build API Key Management UI page
+
+---
+
+## Phase 4 — Advanced Traffic Security & Redis Rate Limiting
+- Per-API and per-key atomic Redis rate limiting (fixed or sliding window via Lua/pipeline)
+- Explicit documented fallback policy when Redis is unavailable (no silent accidental fail-open)
+- Standard rate-limit response headers (`X-RateLimit-Limit`, `X-RateLimit-Remaining`, `Retry-After`)
+- Login brute-force rate limiting
+
+---
+
+## Phase 5 — Observability & Analytics
+- Percentile latency analytics (`p50`, `p95`, `p99`)
+- Per-API availability & uptime metrics (from independent health checks)
+- Time-range selector (`1h`, `24h`, `7d`, `30d`) and live-only vs demo-data toggle
+- Consolidate dashboard SQL queries using grouped aggregations (`date_trunc` / conditional sums)
+- Frontend dependency cleanup (remove unused template UI libraries) and TypeScript CI check
+
+---
+
+## Phase 6 — Developer Experience, CI/CD & Deployment
+- Backend & frontend Dockerfiles + `docker-compose.yml` (PostgreSQL, Redis, API, UI, sample APIs)
+- GitHub Actions CI running Pytest, Alembic migration check, and frontend build
+- Optional OpenTelemetry tracing, WebSocket live updates, and webhook alert delivery
+- Deployment guide & demo script
