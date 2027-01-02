@@ -294,13 +294,13 @@ export function ApiKeysPage() {
             <table className="w-full">
               <thead>
                 <tr className="border-b border-white/10">
-                  <th className="text-left py-3 px-4 text-sm font-medium text-[#94A3B8]">Name</th>
-                  <th className="text-left py-3 px-4 text-sm font-medium text-[#94A3B8]">API</th>
-                  <th className="text-left py-3 px-4 text-sm font-medium text-[#94A3B8]">Key Prefix</th>
-                  <th className="text-left py-3 px-4 text-sm font-medium text-[#94A3B8]">Limit</th>
-                  <th className="text-left py-3 px-4 text-sm font-medium text-[#94A3B8]">Status</th>
-                  <th className="text-left py-3 px-4 text-sm font-medium text-[#94A3B8]">Last Used</th>
-                  <th className="text-left py-3 px-4 text-sm font-medium text-[#94A3B8]">Actions</th>
+                  <th className="text-left py-3 px-2.5 text-xs font-medium text-[#94A3B8]">Name</th>
+                  <th className="text-left py-3 px-2.5 text-xs font-medium text-[#94A3B8]">API</th>
+                  <th className="text-left py-3 px-2.5 text-xs font-medium text-[#94A3B8]">Key Prefix</th>
+                  <th className="text-left py-3 px-2.5 text-xs font-medium text-[#94A3B8]">Limit</th>
+                  <th className="text-left py-3 px-2.5 text-xs font-medium text-[#94A3B8]">Status</th>
+                  <th className="text-left py-3 px-2.5 text-xs font-medium text-[#94A3B8]">Last Used</th>
+                  <th className="text-left py-3 px-2.5 text-xs font-medium text-[#94A3B8]">Actions</th>
                 </tr>
               </thead>
               <tbody>

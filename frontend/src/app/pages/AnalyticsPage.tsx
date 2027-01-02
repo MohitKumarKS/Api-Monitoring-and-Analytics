@@ -94,7 +94,7 @@ export function AnalyticsPage() {
             </SelectContent>
           </Select>
 
-          <label className="flex items-center gap-2 text-xs text-[#94A3B8] pl-2 border-l border-white/10 cursor-pointer">
+          <label className="flex items-center gap-2 text-xs text-[#E2E8F0] whitespace-nowrap pl-3 border-l border-white/10 cursor-pointer">
             <Switch checked={!includeSimulated} onCheckedChange={(liveOnly) => setIncludeSimulated(!liveOnly)} />
             <span>Live only</span>
           </label>

@@ -141,16 +141,16 @@ export function Dashboard() {
           <h1 className="text-3xl font-semibold text-[#E2E8F0] mb-2">Dashboard</h1>
           <p className="text-[#94A3B8]">API performance and traffic security overview (24h deltas)</p>
         </div>
-        <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2 text-xs text-[#94A3B8] bg-[#1E293B] border border-white/10 rounded-lg px-3 py-2 cursor-pointer">
+        <div className="flex items-center gap-3 shrink-0">
+          <label className="flex items-center gap-2 text-xs text-[#E2E8F0] whitespace-nowrap bg-[#1E293B] border border-white/10 rounded-lg px-3 py-2 cursor-pointer">
             <Switch checked={!includeSimulated} onCheckedChange={(liveOnly) => setIncludeSimulated(!liveOnly)} />
             <span>Live only</span>
           </label>
-          {simMsg && <span className="text-sm text-[#94A3B8]">{simMsg}</span>}
+          {simMsg && <span className="text-sm text-[#94A3B8] whitespace-nowrap">{simMsg}</span>}
           <button
             onClick={handleSimulate}
             disabled={simulating}
-            className="flex items-center gap-2 px-4 py-2 bg-[#F59E0B] text-[#0F172A] font-semibold rounded-lg hover:bg-[#D97706] transition-all shadow-lg shadow-[#F59E0B]/30 disabled:opacity-60"
+            className="flex items-center gap-2 px-4 py-2 whitespace-nowrap bg-[#F59E0B] text-[#0F172A] font-semibold rounded-lg hover:bg-[#D97706] transition-all shadow-lg shadow-[#F59E0B]/30 disabled:opacity-60"
           >
             {simulating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />}
             {simulating ? 'Generating...' : 'Simulate Demo Traffic'}

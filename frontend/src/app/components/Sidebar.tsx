@@ -39,8 +39,8 @@ export function Sidebar() {
             <Activity className="w-6 h-6 text-white" />
           </div>
           <div>
-            <h1 className="text-lg font-semibold text-[#E2E8F0]">API Monitor</h1>
-            <p className="text-xs text-[#94A3B8]">v2.0.0</p>
+            <h1 className="text-lg font-semibold text-[#E2E8F0]">API Sentinel</h1>
+            <p className="text-xs text-[#94A3B8]">v2.1.0</p>
           </div>
         </div>
       </div>
