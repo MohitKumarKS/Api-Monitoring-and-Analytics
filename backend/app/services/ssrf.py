@@ -47,14 +47,17 @@ def redact_headers(headers: dict[str, str]) -> dict[str, str]:
     }
 
 
-def _is_dev_allowed_loopback(hostname: str, ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+def _is_dev_allowed_host(hostname: str, ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     if config.ENVIRONMENT == "production":
         return False
     if not config.GATEWAY_ALLOW_LOCAL_IN_DEV:
         return False
     if hostname.lower() not in config.GATEWAY_ALLOWED_LOCAL_HOSTS:
         return False
-    return ip_obj.is_loopback
+    # In non-production dev allowlist mode, explicitly listed hosts may resolve
+    # to loopback (localhost/127.0.0.1) or private Docker Compose bridge networks.
+    # Link-local / cloud metadata IPs remain unconditionally blocked above.
+    return ip_obj.is_loopback or ip_obj.is_private
 
 
 def _check_ip_allowed(hostname: str, ip_str: str) -> None:
@@ -67,10 +70,10 @@ def _check_ip_allowed(hostname: str, ip_str: str) -> None:
     if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
         ip_obj = ip_obj.ipv4_mapped
 
-    if ip_obj in _BLOCKED_METADATA_IPS:
-        raise SSRFBlockedError("Upstream target points to a blocked metadata address.")
+    if ip_obj in _BLOCKED_METADATA_IPS or ip_obj.is_link_local:
+        raise SSRFBlockedError("Upstream target points to a blocked metadata or link-local address.")
 
-    if _is_dev_allowed_loopback(hostname, ip_obj):
+    if _is_dev_allowed_host(hostname, ip_obj):
         return
 
     if (
