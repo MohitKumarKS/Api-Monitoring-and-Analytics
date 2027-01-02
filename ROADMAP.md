@@ -60,8 +60,19 @@ This roadmap tracks verified completed milestones and planned phases. Planned it
 
 ---
 
-## Phase 6 — Developer Experience, CI/CD & Deployment (Next)
-- Backend & frontend Dockerfiles + `docker-compose.yml` (PostgreSQL, Redis, API, UI, sample APIs)
-- GitHub Actions CI running Pytest, Alembic migration check, and frontend build
-- Optional OpenTelemetry tracing, WebSocket live updates, and webhook alert delivery
-- Deployment guide & demo script
+## Phase 6 — Developer Experience, CI/CD & Deployment ✅ (Completed)
+- [x] Backend Dockerfile + Alembic boot entrypoint, frontend multi-stage Nginx Dockerfile, sample APIs Dockerfile
+- [x] Full-stack `docker-compose.yml` (PostgreSQL 16, Redis 7, backend, frontend, 3 sample APIs with healthchecks)
+- [x] GitHub Actions CI (`.github/workflows/ci.yml`: Pytest, Alembic SQLite roundtrip + PG DDL check, Vite build, Compose validation)
+- [x] Deployment & production security guide (`DEPLOYMENT.md`)
+- [x] UI polish fixes (high-contrast dark-mode `Switch`, `DialogOverlay` `forwardRef`, `API Sentinel` branding, `Live only` layout)
+
+---
+
+## Optional Future Enhancements (Post-v1 Backlog)
+- OpenTelemetry distributed tracing exporter
+- WebSocket / SSE live dashboard updates
+- Webhook / SMTP / Slack alert delivery workers
+- Real TOTP 2FA enrollment and verification
+- Prune 43 unused template npm dependencies and add `typescript` devDependency for `tsc --noEmit` in CI
+- Live Redis container execution smoke test once Docker Desktop is started

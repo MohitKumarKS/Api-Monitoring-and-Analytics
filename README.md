@@ -2,11 +2,11 @@
 
 A full-stack **API Gateway, Observability, and Traffic Security** platform built with **React + TypeScript**, **FastAPI**, **SQLAlchemy 2**, and **PostgreSQL**.
 
-> **Current Status:** Phases 1–5 are complete (Stabilization, Real API Gateway, Per-API Key Management, Atomic Redis Rate Limiting, and Percentile Observability & Analytics). Docker Compose, GitHub Actions CI, and deployment docs (Phase 6) are **planned** in [ROADMAP.md](ROADMAP.md).
+> **Current Status:** **Phases 1–6 Complete.** API Sentinel is a full-stack API Gateway, Observability, and Traffic Security platform with PostgreSQL persistence, Alembic migrations (`0001–0004`), SSRF-protected async reverse proxy, per-API hashed keys, atomic Redis Lua rate limiting, percentile latency analytics, Docker Compose, and GitHub Actions CI. See [ROADMAP.md](ROADMAP.md) for optional post-v1 enhancements.
 
 ---
 
-## Currently Implemented Features (Phases 1–5)
+## Currently Implemented Features (Phases 1–6)
 
 - **Authentication & Account Security**
   - User registration and login (`POST /auth/register`, `POST /auth/login`) with **bcrypt** password hashing and **HS256 JWT** access tokens.
@@ -59,7 +59,11 @@ A full-stack **API Gateway, Observability, and Traffic Security** platform built
   - Consolidated SQL aggregate queries (`SUM(CASE WHEN ...)`) + real 24h vs previous-24h KPI deltas.
   - Vite `manualChunks` code splitting separating React, Recharts, and UI primitives.
 - **Automated Backend Tests**
-  - Pytest + HTTPX suite (`backend/tests/`) covering auth, tenant isolation, API CRUD, log filtering/export, risk scoring, alert deduplication, SSRF protection, real TCP reverse-proxy forwarding, header redaction, and health checks.
+  - Pytest + HTTPX suite (`backend/tests/`) covering auth, tenant isolation, API CRUD, log filtering/export, risk scoring, alert deduplication, SSRF protection, real TCP reverse-proxy forwarding, header redaction, health checks, API key lifecycle, Redis outage policies, and analytics percentiles (**52 tests passing**).
+- **Docker Compose & GitHub Actions CI (Phase 6)**
+  - `docker-compose.yml` wires PostgreSQL 16, Redis 7, backend, Nginx-served frontend, and all 3 sample upstream APIs.
+  - `.github/workflows/ci.yml` validates Pytest, Alembic SQLite/PostgreSQL migrations, Vite production build, and Compose config on every push/PR.
+  - See [DEPLOYMENT.md](DEPLOYMENT.md) for the production security checklist.
 
 ---
 
@@ -90,6 +94,16 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the current implemented modular monol
 ---
 
 ## Quick Start
+
+### Option A — One-Command Docker Compose (Recommended)
+
+```bash
+docker compose up --build
+```
+
+Starts PostgreSQL, Redis, backend (`:8000`, auto-runs Alembic migrations), frontend (`:5173`), and all 3 sample APIs (`:8001–8003`). See [DEPLOYMENT.md](DEPLOYMENT.md) for production configuration.
+
+### Option B — Local Manual Setup
 
 ### 1. Create PostgreSQL Database
 
@@ -164,7 +178,8 @@ alembic revision -m "message"   # Create a new migration
 
 - External email/Slack notifications and TOTP 2FA toggles persist user preferences only (no external delivery wired yet).
 - Fixed-window rate limiting allows up to ~2× burst across window boundaries; paired with the IP risk engine to mitigate bursts.
-- Frontend has 43 unused UI packages inherited from an earlier template; cleanup and `tsc` dev dependency are tracked for **Phase 5**.
+- Docker Compose and live Redis container execution were not executed inside this environment (Docker Desktop daemon stopped / Redis not installed locally); CI and unit tests cover Compose syntax and atomic Redis Lua logic.
+- Frontend has 43 unused UI packages inherited from an earlier template; cleanup and `tsc` dev dependency remain optional backlog items.
 
 ---
 
